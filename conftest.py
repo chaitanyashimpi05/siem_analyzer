@@ -11,3 +11,6 @@ os.environ["DATABASE_URL"] = f"sqlite:///{_TEST_DB}"
 os.environ["SECRET_KEY"] = "test-secret-key-not-for-production"
 os.environ["ABUSEIPDB_KEY"] = ""
 os.environ["VIRUSTOTAL_KEY"] = ""
+# Never send real notifications from tests, even if a local .env configures them
+for _var in ("SIEM_SMTP_USER", "SIEM_SMTP_PASS", "SIEM_ALERT_EMAIL", "DISCORD_WEBHOOK_URL", "SLACK_WEBHOOK_URL"):
+    os.environ[_var] = ""

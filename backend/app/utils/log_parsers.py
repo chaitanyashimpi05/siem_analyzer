@@ -69,6 +69,17 @@ def _build_timestamp(month: str, day: str, time_str: str) -> str:
         return datetime.now().isoformat()
 
 
+def _parse_apache_time(value: str) -> str:
+    """'10/Oct/2026:13:55:36 +0530' -> '2026-10-10T13:55:36'. Keeps the log's
+    own wall-clock time and drops the offset, the same as syslog lines (which
+    carry no offset). Falls back to now if the field is malformed."""
+    try:
+        dt = datetime.strptime(value, "%d/%b/%Y:%H:%M:%S %z")
+        return dt.replace(tzinfo=None).isoformat()
+    except ValueError:
+        return datetime.now().isoformat()
+
+
 def _extract_header(line: str):
     m = SYSLOG_ISO_HEADER.match(line)
     if m:
@@ -195,7 +206,7 @@ def _parse_apache_access_line(line: str) -> dict | None:
         user = m.group("user") if m.group("user") != "-" else "anonymous"
 
         return {
-            "timestamp": datetime.now().isoformat(),
+            "timestamp": _parse_apache_time(m.group("time")),
             "ip": ip,
             "username": user,
             "url": url,
@@ -265,19 +276,24 @@ def _parse_generic_line(line: str) -> dict | None:
     ip = ip_match.group(1) if ip_match else "N/A"
 
     lower = line.lower()
-    if "failed" in lower or "failure" in lower or "401" in lower:
+    # Whole words only: "200" must not match inside "2000" or a byte count.
+    if re.search(r"\b(failed|failure|401)\b", lower):
         event_type = "FAILED_LOGIN"
-    elif "accepted" in lower or "success" in lower or "200" in lower:
+    elif re.search(r"\b(accepted|success|successful)\b", lower):
         event_type = "SUCCESSFUL_LOGIN"
-    elif "error" in lower or "500" in lower:
+    elif re.search(r"\b(error|500)\b", lower):
         event_type = "ERROR"
     elif "warn" in lower:
         event_type = "WARNING"
     else:
         event_type = "INFO"
 
+    # Use the line's own syslog timestamp when it has one, so re-analysing
+    # the same file gives the same alerts (and they deduplicate).
+    timestamp, _ = _extract_header(line)
+
     return {
-        "timestamp": datetime.now().isoformat(),
+        "timestamp": timestamp or datetime.now().isoformat(),
         "ip": ip,
         "username": "unknown",
         "event_type": event_type,
