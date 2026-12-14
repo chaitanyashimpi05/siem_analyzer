@@ -1,5 +1,5 @@
 from datetime import datetime
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from typing import Optional
 
 class AlertStatusUpdate(BaseModel):
@@ -26,8 +26,7 @@ class AlertResponse(BaseModel):
     raw_log: str
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class AlertStatsResponse(BaseModel):
     total: int

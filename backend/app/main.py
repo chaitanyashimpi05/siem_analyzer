@@ -1,6 +1,7 @@
 import os
 import sys
 import asyncio
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Depends, status
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
@@ -16,6 +17,7 @@ from backend.app.models import User, Alert, Log, Report
 from backend.app.auth.jwt import get_password_hash, decode_access_token
 from backend.app.auth.deps import get_current_user
 from backend.app.websocket.manager import ws_manager
+from backend.app.services.watchdog_monitor import monitor_service
 from backend.app.utils.log_parsers import parse_log_file
 from backend.app.detectors.engine import run_detection
 
@@ -28,19 +30,28 @@ from backend.app.api.monitor import router as monitor_router
 from backend.app.api.health import router as health_router
 from backend.app.api.intel import router as intel_router
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    seed_database()
+    yield
+    if monitor_service.is_running:
+        monitor_service.stop()
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="Enterprise SIEM Platform API",
     description="Full-Stack Security Information and Event Management Engine with Real-Time Monitoring & Threat Intel",
     version="2.0.0"
 )
 
 # CORS Setup
-origins_env = os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000")
+origins_env = os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")
 origins = [o.strip() for o in origins_env.split(",") if o.strip()]
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Open for local SOC dashboard development
+    allow_origins=origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -60,8 +71,7 @@ for r in (dashboard_router, alerts_router, logs_router, reports_router, monitor_
     app.include_router(r, prefix="/api", dependencies=protected)
 
 
-@app.on_event("startup")
-def on_startup():
+def seed_database():
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:

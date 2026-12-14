@@ -1,5 +1,5 @@
 from datetime import datetime
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from typing import Optional, List, Dict
 
 class LogResponse(BaseModel):
@@ -11,8 +11,7 @@ class LogResponse(BaseModel):
     processed: bool
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class LogUploadResponse(BaseModel):
     status: str
@@ -32,5 +31,4 @@ class ReportResponse(BaseModel):
     report_type: str
     download_url: str
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)

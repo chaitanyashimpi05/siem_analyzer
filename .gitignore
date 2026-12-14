@@ -43,11 +43,8 @@ frontend/dist/
 .npm
 .eslintcache
 
-# Logs & Output Reports
+# Logs
 *.log
-reports/*.pdf
-reports/*.html
-!reports/.gitkeep
 
 # IDEs
 .vscode/
@@ -55,8 +52,13 @@ reports/*.html
 *.swp
 *.swo
 
-# Junk directories
-{logs,parser,detection,alerts,dashboard/
+# Runtime data (generated locally, never committed)
+uploads/*
+!uploads/.gitkeep
+reports/*
+!reports/.gitkeep
+alerts/
+dashboard/
 
 # OS Junk
 .DS_Store
