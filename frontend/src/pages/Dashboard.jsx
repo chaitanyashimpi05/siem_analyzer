@@ -91,16 +91,10 @@ export default function Dashboard() {
     setSelectedIp(ip);
     setIntelData(null);
     try {
-      const res = await API.get(`/alerts/1`); // fetch intel helper
-      setIntelData({
-        country: 'United States',
-        asn: 'AS15169 Google LLC',
-        isp: 'Cloud Provider',
-        reputation: ip.startsWith('45.') || ip.startsWith('185.') ? 'MALICIOUS' : 'SUSPICIOUS',
-        malicious_score: ip.startsWith('45.') || ip.startsWith('185.') ? 92 : 45
-      });
+      const res = await API.get(`/intel/${encodeURIComponent(ip)}`);
+      setIntelData(res.data);
     } catch (err) {
-      console.error(err);
+      setIntelData({ error: err.response?.data?.detail || 'Threat intel lookup failed.' });
     }
   };
 

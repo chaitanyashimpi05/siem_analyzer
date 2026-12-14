@@ -24,7 +24,9 @@ export default function ThreatIntelModal({ ip, intelData, onClose }) {
           </div>
         </div>
 
-        {intelData ? (
+        {intelData?.error ? (
+          <div className="py-8 text-center text-red-400 font-mono text-sm">{intelData.error}</div>
+        ) : intelData ? (
           <div className="space-y-4 text-sm">
             <div className="p-4 bg-slate-900/80 border border-slate-800 rounded-lg space-y-3">
               <div className="flex justify-between items-center pb-2 border-b border-slate-800">
@@ -51,25 +53,46 @@ export default function ThreatIntelModal({ ip, intelData, onClose }) {
                 <span className={`px-2 py-0.5 rounded font-mono font-bold text-xs ${
                   intelData.reputation === 'MALICIOUS' ? 'bg-red-500/20 text-red-400 border border-red-500/40' :
                   intelData.reputation === 'SUSPICIOUS' ? 'bg-orange-500/20 text-orange-400 border border-orange-500/40' :
-                  'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
+                  intelData.reputation === 'CLEAN' ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40' :
+                  'bg-slate-700/40 text-slate-300 border border-slate-600'
                 }`}>
                   {intelData.reputation}
                 </span>
               </div>
             </div>
 
-            <div className="p-4 bg-slate-900/80 border border-slate-800 rounded-lg space-y-2">
-              <div className="flex justify-between items-center">
-                <span className="text-xs text-slate-400">AbuseIPDB Confidence Score</span>
-                <span className="font-mono font-bold text-sm text-red-400">{intelData.malicious_score || 0}%</span>
+            {intelData.malicious_score !== null && intelData.malicious_score !== undefined && (
+              <div className="p-4 bg-slate-900/80 border border-slate-800 rounded-lg space-y-2">
+                <div className="flex justify-between items-center">
+                  <span className="text-xs text-slate-400">AbuseIPDB Confidence Score ({intelData.abuse_reports ?? 0} reports)</span>
+                  <span className="font-mono font-bold text-sm text-red-400">{intelData.malicious_score}%</span>
+                </div>
+                <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
+                  <div
+                    className="bg-red-500 h-full transition-all"
+                    style={{ width: `${intelData.malicious_score}%` }}
+                  ></div>
+                </div>
               </div>
-              <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
-                <div
-                  className="bg-red-500 h-full transition-all"
-                  style={{ width: `${intelData.malicious_score || 0}%` }}
-                ></div>
+            )}
+
+            {intelData.vt_malicious !== null && intelData.vt_malicious !== undefined && (
+              <div className="p-4 bg-slate-900/80 border border-slate-800 rounded-lg flex justify-between items-center">
+                <span className="text-xs text-slate-400">VirusTotal engines flagging</span>
+                <span className="font-mono font-bold text-sm text-red-400">
+                  {intelData.vt_malicious} malicious / {intelData.vt_suspicious} suspicious
+                </span>
               </div>
-            </div>
+            )}
+
+            <p className="text-[11px] text-slate-500 font-mono">
+              {intelData.is_internal
+                ? 'Private / internal address: no external lookup performed.'
+                : `Sources: ${intelData.sources?.length ? intelData.sources.join(', ') : 'none answered'}`}
+              {intelData.errors?.length > 0 && (
+                <span className="block text-amber-500/80 mt-1">{intelData.errors.join(' · ')}</span>
+              )}
+            </p>
           </div>
         ) : (
           <div className="py-8 text-center text-slate-400 font-mono">Loading Threat Intelligence data...</div>

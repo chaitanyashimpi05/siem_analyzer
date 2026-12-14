@@ -26,6 +26,7 @@ from backend.app.api.logs import router as logs_router
 from backend.app.api.reports import router as reports_router
 from backend.app.api.monitor import router as monitor_router
 from backend.app.api.health import router as health_router
+from backend.app.api.intel import router as intel_router
 
 app = FastAPI(
     title="Enterprise SIEM Platform API",
@@ -62,6 +63,7 @@ app.include_router(logs_router, prefix="/api")
 app.include_router(reports_router, prefix="/api")
 app.include_router(monitor_router, prefix="/api")
 app.include_router(health_router, prefix="/api")
+app.include_router(intel_router, prefix="/api")
 
 
 @app.on_event("startup")

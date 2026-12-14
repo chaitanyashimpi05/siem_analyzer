@@ -77,15 +77,15 @@ export default function Alerts() {
     }
   };
 
-  const handleInspectIp = (ip) => {
+  const handleInspectIp = async (ip) => {
     setSelectedIp(ip);
-    setIntelData({
-      country: 'United States',
-      asn: 'AS15169 Google LLC',
-      isp: 'Cloud Network Provider',
-      reputation: ip.startswith?.('45.') || ip.startswith?.('185.') ? 'MALICIOUS' : 'SUSPICIOUS',
-      malicious_score: ip.startswith?.('45.') || ip.startswith?.('185.') ? 88 : 35
-    });
+    setIntelData(null);
+    try {
+      const res = await API.get(`/intel/${encodeURIComponent(ip)}`);
+      setIntelData(res.data);
+    } catch (err) {
+      setIntelData({ error: err.response?.data?.detail || 'Threat intel lookup failed.' });
+    }
   };
 
   return (
