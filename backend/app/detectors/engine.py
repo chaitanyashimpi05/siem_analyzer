@@ -9,11 +9,16 @@ privilege escalation, and invalid user probes, plus expanded web app, network, a
 
 import re
 from datetime import datetime, timedelta
-from collections import defaultdict
+from collections import defaultdict, Counter
 from urllib.parse import unquote_plus
 
 BRUTE_FORCE_THRESHOLD = 5
+BRUTE_FORCE_WINDOW = timedelta(minutes=10)
+PORT_SCAN_THRESHOLD = 5
+PORT_SCAN_WINDOW = timedelta(minutes=5)
 ACTIVITY_SPIKE_FACTOR = 3.0
+SPIKE_MIN_EVENTS = 20             # ignore "spikes" too small to matter
+SPIKE_MIN_BASELINE_MINUTES = 3   # need some history to compare against
 OFF_HOURS_START = 2
 OFF_HOURS_END = 5
 IMPOSSIBLE_TRAVEL_WINDOW = timedelta(minutes=60)
@@ -45,6 +50,32 @@ def _decoded(raw: str) -> str:
         return unquote_plus(unquote_plus(raw))
     except Exception:
         return raw
+
+
+def _event_time(ev: dict):
+    """Parse an event's timestamp as a naive datetime, or None."""
+    try:
+        return datetime.fromisoformat(ev.get("timestamp")).replace(tzinfo=None)
+    except Exception:
+        return None
+
+
+def _densest_window(events: list, window: timedelta) -> tuple[int, dict | None]:
+    """Largest number of events falling within any `window`-long span, and
+    the first event of that span. Events without a parseable timestamp are
+    counted together as one group."""
+    timed = sorted(((t, i) for i, ev in enumerate(events) if (t := _event_time(ev)) is not None))
+    best_count, best_first = 0, None
+    start = 0
+    for end in range(len(timed)):
+        while timed[end][0] - timed[start][0] > window:
+            start += 1
+        if end - start + 1 > best_count:
+            best_count, best_first = end - start + 1, events[timed[start][1]]
+    untimed = [ev for ev in events if _event_time(ev) is None]
+    if len(untimed) > best_count:
+        best_count, best_first = len(untimed), untimed[0]
+    return best_count, best_first
 
 
 def _make_alert(
@@ -85,15 +116,15 @@ def rule_brute_force(events: list) -> list:
         if ev.get("event_type") == "FAILED_LOGIN":
             failures_per_ip[ev.get("ip")].append(ev)
 
+    minutes = int(BRUTE_FORCE_WINDOW.total_seconds() // 60)
     for ip, fail_events in failures_per_ip.items():
-        count = len(fail_events)
+        count, first = _densest_window(fail_events, BRUTE_FORCE_WINDOW)
         if count >= BRUTE_FORCE_THRESHOLD:
-            first = fail_events[0]
             alerts.append(_make_alert(
                 attack_type="SSH Brute Force",
                 severity="CRITICAL",
                 source_ip=ip,
-                description=f"IP {ip} generated {count} failed login attempts. Possible brute force attack.",
+                description=f"IP {ip} generated {count} failed login attempts within {minutes} minutes. Possible brute force attack.",
                 raw_log=first.get("raw", ""),
                 timestamp=first.get("timestamp"),
                 log_source=first.get("source", "auth.log"),
@@ -103,12 +134,11 @@ def rule_brute_force(events: list) -> list:
                 recommendation="Block source IP via firewall and check for successful logins."
             ))
         elif count >= 3:
-            first = fail_events[0]
             alerts.append(_make_alert(
                 attack_type="Multiple Failed Logins",
                 severity="MEDIUM",
                 source_ip=ip,
-                description=f"IP {ip} produced {count} failed login attempts.",
+                description=f"IP {ip} produced {count} failed login attempts within {minutes} minutes.",
                 raw_log=first.get("raw", ""),
                 timestamp=first.get("timestamp"),
                 log_source=first.get("source", "auth.log"),
@@ -262,11 +292,20 @@ def rule_command_injection(events: list) -> list:
 # ── RULE 7: Web Shell Upload ──────────────────────────────────────────────────
 def rule_webshell_upload(events: list) -> list:
     alerts = []
-    shell_pattern = re.compile(r"(\.php|\.jsp|\.asp|\.aspx|\.cgi)\s+.*(c99|r57|cmd|shell|b374k|wso)", re.IGNORECASE)
+    script = r"(php\d?|phtml|phar|jsp|jspx|aspx?|ashx|cgi)"
+    shell_pattern = re.compile(
+        # a server-side script requested from an upload/media directory
+        r"/(uploads?|files|media|images|img|tmp|temp|attachments)/\S*\." + script + r"\b"
+        # well-known web shell names
+        r"|\b(c99|r57|b374k|wso|weevely|shell|cmd|backdoor)\." + script + r"\b"
+        # a script taking a command parameter
+        r"|\." + script + r"\?\S*\b(cmd|exec|command|execute)=",
+        re.IGNORECASE,
+    )
 
     for ev in events:
         raw = ev.get("raw", "")
-        if shell_pattern.search(raw) or "webshell" in raw.lower():
+        if shell_pattern.search(_decoded(raw)) or "webshell" in raw.lower():
             alerts.append(_make_alert(
                 attack_type="Web Shell Upload",
                 severity="CRITICAL",
@@ -317,13 +356,13 @@ def rule_port_scan(events: list) -> list:
             drops_per_ip[ev.get("ip")].append(ev)
 
     for ip, drop_events in drops_per_ip.items():
-        if len(drop_events) >= 5:
-            ev = drop_events[0]
+        count, ev = _densest_window(drop_events, PORT_SCAN_WINDOW)
+        if count >= PORT_SCAN_THRESHOLD:
             alerts.append(_make_alert(
                 attack_type="Port Scan",
                 severity="HIGH",
                 source_ip=ip,
-                description=f"Port scan / probe detected: {len(drop_events)} dropped packets from IP {ip}.",
+                description=f"Port scan / probe detected: {count} dropped packets from IP {ip} within {int(PORT_SCAN_WINDOW.total_seconds() // 60)} minutes.",
                 raw_log=ev.get("raw", ""),
                 timestamp=ev.get("timestamp"),
                 log_source=ev.get("source", "syslog"),
@@ -414,40 +453,38 @@ def rule_off_hours_login(events: list) -> list:
 
 # ── RULE 13: Activity Spike Detection ─────────────────────────────────────────
 def rule_activity_spike(events: list) -> list:
-    if len(events) < 5:
-        return []
-    alerts = []
-    events_per_minute = defaultdict(int)
+    """A minute with at least ACTIVITY_SPIKE_FACTOR times the average volume of
+    the *other* minutes (so the spike doesn't inflate its own baseline)."""
+    per_minute = defaultdict(list)
     for ev in events:
-        try:
-            dt = datetime.fromisoformat(ev["timestamp"])
-            key = dt.strftime("%Y-%m-%d %H:%M")
-            events_per_minute[key] += 1
-        except Exception:
-            continue
+        t = _event_time(ev)
+        if t is not None:
+            per_minute[t.strftime("%Y-%m-%d %H:%M")].append(ev)
 
-    if not events_per_minute:
+    if len(per_minute) < SPIKE_MIN_BASELINE_MINUTES + 1:
         return []
 
-    counts = list(events_per_minute.values())
-    average = sum(counts) / len(counts)
-    spike_seen = set()
-
-    for minute, count in events_per_minute.items():
-        if count >= average * ACTIVITY_SPIKE_FACTOR and minute not in spike_seen:
-            spike_seen.add(minute)
+    total = sum(len(v) for v in per_minute.values())
+    alerts = []
+    for minute, minute_events in per_minute.items():
+        count = len(minute_events)
+        baseline = (total - count) / (len(per_minute) - 1)
+        if count >= SPIKE_MIN_EVENTS and count >= baseline * ACTIVITY_SPIKE_FACTOR:
+            ips = Counter(ev.get("ip") for ev in minute_events if ev.get("ip") not in (None, "N/A"))
+            top_ip, top_count = ips.most_common(1)[0] if ips else ("N/A", 0)
             alerts.append(_make_alert(
                 attack_type="Activity Spike",
                 severity="MEDIUM",
-                source_ip="N/A",
-                description=f"Unusual spike in log volume at {minute}: {count} events (average={average:.1f}).",
-                raw_log=f"[Volume spike at {minute}]",
+                source_ip=top_ip,
+                description=(f"Unusual spike in log volume at {minute}: {count} events vs a baseline of "
+                             f"{baseline:.1f}/min. Top source: {top_ip} ({top_count} events)."),
+                raw_log=minute_events[0].get("raw", ""),
                 timestamp=f"{minute}:00",
-                log_source="syslog",
+                log_source=minute_events[0].get("source", "syslog"),
                 mitre_id="T1499",
                 mitre_name="Endpoint Denial of Service",
                 mitre_tactic="Impact",
-                recommendation="Check system resource usage and incoming request patterns."
+                recommendation="Rate-limit or block the top source and check system resource usage."
             ))
     return alerts
 
@@ -485,6 +522,8 @@ def rule_impossible_travel(events: list) -> list:
     for ev in events:
         if ev.get("event_type") != "SUCCESSFUL_LOGIN" or ev.get("ip") in ("N/A", "localhost", "127.0.0.1"):
             continue
+        if ev.get("username") in (None, "", "N/A", "unknown", "anonymous"):
+            continue  # can't attribute the login to an account
         try:
             when = datetime.fromisoformat(ev.get("timestamp"))
         except Exception:

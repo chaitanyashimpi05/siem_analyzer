@@ -74,6 +74,24 @@ def test_brute_force_quiet_for_two_failures():
     assert eng.rule_brute_force([ev("FAILED_LOGIN") for _ in range(2)]) == []
 
 
+def test_brute_force_needs_failures_close_together():
+    # five typos spread over a working day are not an attack
+    spread = [ev("FAILED_LOGIN", ts=f"2026-07-21T{h:02d}:00:00") for h in range(9, 14)]
+    assert eng.rule_brute_force(spread) == []
+
+
+def test_brute_force_finds_burst_inside_long_history():
+    history = [ev("FAILED_LOGIN", ts=f"2026-07-21T{h:02d}:00:00") for h in range(1, 5)]
+    burst = [ev("FAILED_LOGIN", ts=f"2026-07-21T12:00:{s:02d}") for s in range(5)]
+    alerts = eng.rule_brute_force(history + burst)
+    assert alerts[0]["severity"] == "CRITICAL"
+    assert alerts[0]["timestamp"] == "2026-07-21T12:00:00"
+
+
+def test_brute_force_counts_untimed_events_together():
+    assert eng.rule_brute_force([ev("FAILED_LOGIN", ts="bad") for _ in range(5)])[0]["severity"] == "CRITICAL"
+
+
 # ── 2. password spray ───────────────────────────────────────────────────────
 def test_password_spray_four_users():
     alerts = eng.rule_password_spray([ev("FAILED_LOGIN", user=u) for u in "abcd"])
@@ -156,8 +174,32 @@ def test_webshell_detected():
     assert types(alerts) == {"Web Shell Upload"}
 
 
-def test_webshell_benign():
-    assert eng.rule_webshell_upload([web("GET /index.php HTTP/1.1 200")]) == []
+@pytest.mark.parametrize("raw", [
+    'GET /uploads/avatars/wso.php?cmd=id HTTP/1.1" 200',
+    'GET /images/x.phtml HTTP/1.1" 200',
+    'GET /c99.php HTTP/1.1" 200',
+    'GET /admin/tools.aspx?exec=whoami HTTP/1.1" 200',
+    'GET /uploads/a.php%3Fcmd%3Did HTTP/1.1" 200',
+])
+def test_webshell_access_patterns(raw):
+    assert types(eng.rule_webshell_upload([web(raw)])) == {"Web Shell Upload"}
+
+
+@pytest.mark.parametrize("raw", [
+    'GET /index.php HTTP/1.1" 200',
+    'GET /uploads/photo.jpg HTTP/1.1" 200',
+    'GET /products.php?id=5 HTTP/1.1" 200',
+    'GET /docs/shell-scripting-guide HTTP/1.1" 200',
+])
+def test_webshell_benign(raw):
+    assert eng.rule_webshell_upload([web(raw)]) == []
+
+
+def test_impossible_travel_ignores_unattributed_logins():
+    assert eng.rule_impossible_travel([
+        ev("SUCCESSFUL_LOGIN", user="unknown", ip="198.51.100.7", ts="2026-07-21T10:00:00"),
+        ev("SUCCESSFUL_LOGIN", user="unknown", ip="203.0.113.99", ts="2026-07-21T10:05:00"),
+    ]) == []
 
 
 # ── 8. sensitive files ──────────────────────────────────────────────────────
@@ -173,6 +215,11 @@ def test_sensitive_file_benign():
 # ── 9. port scan ────────────────────────────────────────────────────────────
 def test_port_scan_detected():
     assert types(eng.rule_port_scan([ev("PACKET_DROPPED") for _ in range(5)])) == {"Port Scan"}
+
+
+def test_port_scan_spread_out_is_ignored():
+    drops = [ev("PACKET_DROPPED", ts=f"2026-07-21T10:{m:02d}:00") for m in range(0, 60, 10)]
+    assert eng.rule_port_scan(drops) == []
 
 
 def test_port_scan_below_threshold():
@@ -215,6 +262,25 @@ def test_activity_spike_detected():
     events += [ev(ts="2026-07-21T10:30:00") for _ in range(30)]
     alerts = eng.rule_activity_spike(events)
     assert [a["timestamp"] for a in alerts] == ["2026-07-21 10:30:00"]
+
+
+def test_activity_spike_names_top_source():
+    events = [ev(ts=f"2026-07-21T10:{m:02d}:00") for m in range(10)]
+    events += [ev(ip="203.0.113.200", ts="2026-07-21T10:30:00") for _ in range(30)]
+    assert eng.rule_activity_spike(events)[0]["source_ip"] == "203.0.113.200"
+
+
+def test_activity_spike_not_hidden_by_short_history():
+    # only 3 quiet minutes before the flood: the spike must still be seen
+    events = [ev(ts=f"2026-07-21T10:0{m}:00") for m in range(3) for _ in range(30)]
+    events += [ev(ts="2026-07-21T10:05:00") for _ in range(200)]
+    assert len(eng.rule_activity_spike(events)) == 1
+
+
+def test_activity_spike_needs_baseline_and_volume():
+    assert eng.rule_activity_spike([ev(ts="2026-07-21T10:00:00") for _ in range(100)]) == []
+    tiny = [ev(ts=f"2026-07-21T10:0{m}:00") for m in range(5)] + [ev(ts="2026-07-21T10:09:00")] * 6
+    assert eng.rule_activity_spike(tiny) == []
 
 
 def test_activity_spike_flat_traffic():
