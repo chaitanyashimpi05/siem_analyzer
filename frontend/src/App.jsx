@@ -9,6 +9,7 @@ import Login from './pages/Login';
 import Register from './pages/Register';
 import Dashboard from './pages/Dashboard';
 import Alerts from './pages/Alerts';
+import Incidents from './pages/Incidents';
 import Logs from './pages/Logs';
 import Monitor from './pages/Monitor';
 import Reports from './pages/Reports';
@@ -29,6 +30,7 @@ const ProtectedLayout = () => {
         <main className="flex-1 bg-slate-950 overflow-y-auto">
           <Routes>
             <Route path="/" element={<Dashboard />} />
+            <Route path="/incidents" element={<Incidents />} />
             <Route path="/alerts" element={<Alerts />} />
             <Route path="/logs" element={<Logs />} />
             <Route path="/monitor" element={<Monitor />} />

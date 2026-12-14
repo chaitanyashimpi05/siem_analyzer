@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import API from '../services/api';
 import SeverityBadge from '../components/SeverityBadge';
 import MitreBadge from '../components/MitreBadge';
@@ -53,8 +54,19 @@ export default function Alerts() {
     fetchAlerts();
   };
 
-  const handleExportCsv = () => {
-    window.open('/api/alerts/export/csv', '_blank');
+  // Fetch with the auth header (a plain link can't send it), then save the file
+  const handleExportCsv = async () => {
+    try {
+      const res = await API.get('/alerts/export/csv', { responseType: 'blob' });
+      const url = URL.createObjectURL(res.data);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'siem_alerts.csv';
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('CSV export failed:', err);
+    }
   };
 
   const handleUpdateStatus = async (alertId, newStatus) => {
@@ -173,7 +185,15 @@ export default function Alerts() {
                 <tr key={alert.id} className="hover:bg-slate-800/40 transition-colors">
                   <td className="p-4 font-mono text-xs text-slate-400 whitespace-nowrap">{alert.timestamp}</td>
                   <td className="p-4"><SeverityBadge severity={alert.severity} /></td>
-                  <td className="p-4 font-bold text-slate-200">{alert.attack_type}</td>
+                  <td className="p-4 font-bold text-slate-200">
+                    {alert.attack_type}
+                    {alert.incident_id && (
+                      <Link to={`/incidents?id=${alert.incident_id}`}
+                        className="block mt-1 text-[10px] font-mono font-normal text-blue-400 hover:text-blue-300">
+                        Incident #{alert.incident_id} →
+                      </Link>
+                    )}
+                  </td>
                   <td className="p-4 font-mono">
                     <button
                       onClick={() => handleInspectIp(alert.source_ip)}

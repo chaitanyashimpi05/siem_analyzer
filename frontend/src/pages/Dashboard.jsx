@@ -4,7 +4,7 @@ import StatCard from '../components/StatCard';
 import SeverityBadge from '../components/SeverityBadge';
 import MitreBadge from '../components/MitreBadge';
 import ThreatIntelModal from '../components/ThreatIntelModal';
-import { AlertOctagon, AlertTriangle, Shield, CheckCircle2, Radio, Play, RefreshCw, Globe, ArrowRight } from 'lucide-react';
+import { AlertOctagon, AlertTriangle, Shield, CheckCircle2, Radio, Play, RefreshCw, Globe, ArrowRight, Layers } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 import {
@@ -170,11 +170,14 @@ export default function Dashboard() {
 
       {/* Metric Cards Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-        <StatCard title="Total Alerts" value={stats.total || 0} icon={AlertTriangle} color="blue" description="All registered incidents" />
+        <Link to="/incidents" className="block">
+          <StatCard title="Active Incidents" value={stats.incidents_active || 0} icon={Layers} color="red"
+            description={`${stats.incidents_critical || 0} critical · from ${stats.total || 0} alerts`} />
+        </Link>
         <StatCard title="Critical Severity" value={stats.critical || 0} icon={AlertOctagon} color="red" description="Requires immediate response" />
         <StatCard title="High Severity" value={stats.high || 0} icon={AlertTriangle} color="orange" description="Elevated threat posture" />
         <StatCard title="Medium Severity" value={stats.medium || 0} icon={Shield} color="yellow" description="Anomalous behavior" />
-        <StatCard title="Resolved Status" value={stats.resolved || 0} icon={CheckCircle2} color="emerald" description="Closed analyst cases" />
+        <StatCard title="Resolved Alerts" value={stats.resolved || 0} icon={CheckCircle2} color="emerald" description="Closed by analysts" />
       </div>
 
       {/* Charts Section */}
