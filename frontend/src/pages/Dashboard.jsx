@@ -155,7 +155,7 @@ export default function Dashboard() {
             className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg font-semibold text-xs transition-all shadow-lg shadow-blue-600/20"
           >
             <Play className={`w-4 h-4 ${analyzing ? 'animate-spin' : ''}`} />
-            <span>{analyzing ? 'Analyzing Logs...' : 'Analyze Default Server Logs'}</span>
+            <span>{analyzing ? 'Analyzing Logs...' : 'Load Demo Logs (samples/)'}</span>
           </button>
 
           <button

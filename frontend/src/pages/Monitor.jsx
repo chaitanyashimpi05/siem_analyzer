@@ -145,7 +145,10 @@ export default function Monitor() {
             <p key={idx} className="text-emerald-400">{log}</p>
           ))}
           {streamLogs.length === 0 && (
-            <p className="text-slate-600">Waiting for log file activity in 'logs/' directory...</p>
+            <>
+              <p className="text-slate-600">Waiting for log file activity in 'logs/' directory...</p>
+              <p className="text-slate-600 mt-2">Tip: run <code className="text-blue-400">python -m simulator</code> to stream a simulated attack.</p>
+            </>
           )}
         </div>
       </div>

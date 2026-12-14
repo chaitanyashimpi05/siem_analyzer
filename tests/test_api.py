@@ -127,3 +127,29 @@ def test_websocket_requires_token(analyst_headers):
     token = analyst_headers["Authorization"].split()[1]
     with client.websocket_connect(f"/ws/alerts?token={token}"):
         pass
+
+
+@pytest.mark.parametrize("name", ["..\\..\\evil_auth.log", "../../evil_auth.log"])
+def test_upload_cannot_write_outside_uploads(name, analyst_headers):
+    import os
+    from backend.app.api.logs import UPLOAD_DIR
+    files = {"file": (name, b"Failed password for root from 198.51.100.1 port 1 ssh2\n", "text/plain")}
+    res = client.post("/api/logs/upload", headers=analyst_headers, files=files)
+    assert res.status_code == 200
+    assert res.json()["filename"] == "evil_auth.log"
+    saved = os.path.join(UPLOAD_DIR, "evil_auth.log")
+    assert os.path.isfile(saved)
+    os.remove(saved)
+    escaped = os.path.abspath(os.path.join(UPLOAD_DIR, "..", "..", "evil_auth.log"))
+    assert not os.path.exists(escaped)
+
+
+def test_analyze_endpoint_loads_demo_samples(analyst_headers):
+    res = client.post("/api/logs/analyze", headers=analyst_headers)
+    assert res.status_code == 200
+    results = res.json()["results"]
+    assert set(results["files_processed"]) >= {"auth.log", "access.log", "syslog"}
+    assert results["parsed"] > 100
+    # running it again must not duplicate alerts
+    again = client.post("/api/logs/analyze", headers=analyst_headers).json()["results"]
+    assert again["alerts_generated"] == 0

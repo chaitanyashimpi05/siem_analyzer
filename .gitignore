@@ -43,8 +43,9 @@ frontend/dist/
 .npm
 .eslintcache
 
-# Logs
+# Logs (the bundled demo logs in samples/ are kept)
 *.log
+!samples/*.log
 
 # IDEs
 .vscode/
@@ -53,6 +54,8 @@ frontend/dist/
 *.swo
 
 # Runtime data (generated locally, never committed)
+logs/*
+!logs/.gitkeep
 uploads/*
 !uploads/.gitkeep
 reports/*

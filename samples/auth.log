@@ -1,0 +1,45 @@
+2026-12-14T09:00:00 web-prod-01 sshd[59642]: Accepted password for alice from 10.20.0.11 port 44633 ssh2
+2026-12-14T09:00:00 web-prod-01 sshd[40389]: pam_unix(sshd:session): session opened for user alice(uid=1001) by (uid=0)
+2026-12-14T09:00:11 web-prod-01 sshd[30468]: Accepted password for carol from 10.20.0.13 port 36425 ssh2
+2026-12-14T09:00:11 web-prod-01 sshd[1752]: pam_unix(sshd:session): session opened for user carol(uid=1001) by (uid=0)
+2026-12-14T09:01:52 web-prod-01 sshd[30992]: Accepted password for carol from 10.20.0.13 port 50752 ssh2
+2026-12-14T09:01:52 web-prod-01 sshd[61084]: pam_unix(sshd:session): session opened for user carol(uid=1001) by (uid=0)
+2026-12-14T09:02:15 web-prod-01 sshd[49991]: Failed password for bob from 10.20.0.12 port 42752 ssh2
+2026-12-14T09:02:18 web-prod-01 sshd[10591]: Accepted password for bob from 10.20.0.12 port 56955 ssh2
+2026-12-14T09:02:18 web-prod-01 sshd[30451]: pam_unix(sshd:session): session opened for user bob(uid=1001) by (uid=0)
+2026-12-14T10:15:04 web-prod-01 sshd[11142]: Invalid user oracle from 203.0.113.88 port 53412
+2026-12-14T10:15:05 web-prod-01 sshd[21541]: Invalid user test from 203.0.113.88 port 30336
+2026-12-14T10:15:06 web-prod-01 sshd[46203]: Invalid user ftpuser from 203.0.113.88 port 62242
+2026-12-14T10:15:07 web-prod-01 sshd[36769]: Invalid user pi from 203.0.113.88 port 38838
+2026-12-14T10:15:08 web-prod-01 sshd[31997]: Invalid user ubnt from 203.0.113.88 port 44609
+2026-12-14T11:40:00 web-prod-01 sshd[63801]: Failed password for root from 198.51.100.23 port 38599 ssh2
+2026-12-14T11:40:00 web-prod-01 sshd[20050]: Failed password for root from 198.51.100.23 port 63077 ssh2
+2026-12-14T11:40:01 web-prod-01 sshd[28379]: Failed password for root from 198.51.100.23 port 35533 ssh2
+2026-12-14T11:40:02 web-prod-01 sshd[62279]: Failed password for root from 198.51.100.23 port 40493 ssh2
+2026-12-14T11:40:03 web-prod-01 sshd[52343]: Failed password for root from 198.51.100.23 port 38870 ssh2
+2026-12-14T11:40:04 web-prod-01 sshd[34272]: Failed password for root from 198.51.100.23 port 50054 ssh2
+2026-12-14T11:40:04 web-prod-01 sshd[26585]: Failed password for root from 198.51.100.23 port 57003 ssh2
+2026-12-14T11:40:05 web-prod-01 sshd[35080]: Failed password for root from 198.51.100.23 port 39734 ssh2
+2026-12-14T11:40:06 web-prod-01 sshd[25641]: Failed password for root from 198.51.100.23 port 42890 ssh2
+2026-12-14T11:40:07 web-prod-01 sshd[63837]: Failed password for alice from 198.51.100.24 port 30926 ssh2
+2026-12-14T11:40:08 web-prod-01 sshd[26516]: Failed password for bob from 198.51.100.24 port 36955 ssh2
+2026-12-14T11:40:10 web-prod-01 sshd[4366]: Failed password for carol from 198.51.100.24 port 34812 ssh2
+2026-12-14T11:40:11 web-prod-01 sshd[43354]: Failed password for dave from 198.51.100.24 port 52742 ssh2
+2026-12-14T11:40:13 web-prod-01 sshd[62246]: Failed password for erin from 198.51.100.24 port 53160 ssh2
+2026-12-14T11:40:14 web-prod-01 sshd[2676]: Failed password for frank from 198.51.100.24 port 31690 ssh2
+2026-12-14T03:07:02 web-prod-01 sshd[31069]: Failed password for deploy from 192.0.2.77 port 52047 ssh2
+2026-12-14T03:07:03 web-prod-01 sshd[45466]: Failed password for deploy from 192.0.2.77 port 45291 ssh2
+2026-12-14T03:07:04 web-prod-01 sshd[36871]: Failed password for deploy from 192.0.2.77 port 34555 ssh2
+2026-12-14T03:07:05 web-prod-01 sshd[3238]: Failed password for deploy from 192.0.2.77 port 56159 ssh2
+2026-12-14T03:07:06 web-prod-01 sshd[43416]: Failed password for deploy from 192.0.2.77 port 42811 ssh2
+2026-12-14T03:07:07 web-prod-01 sshd[3964]: Failed password for deploy from 192.0.2.77 port 41361 ssh2
+2026-12-14T03:07:08 web-prod-01 sshd[30610]: Failed password for deploy from 192.0.2.77 port 33158 ssh2
+2026-12-14T03:07:09 web-prod-01 sshd[32708]: Accepted password for deploy from 10.20.0.50 port 42355 ssh2
+2026-12-14T03:07:09 web-prod-01 sshd[47592]: pam_unix(sshd:session): session opened for user deploy(uid=1001) by (uid=0)
+2026-12-14T03:07:49 web-prod-01 sshd[9463]: Accepted password for deploy from 192.0.2.77 port 31341 ssh2
+2026-12-14T03:07:49 web-prod-01 sshd[43313]: pam_unix(sshd:session): session opened for user deploy(uid=1001) by (uid=0)
+2026-12-14T03:07:54 web-prod-01 sudo[35729]: deploy : TTY=pts/1 ; PWD=/home/deploy ; USER=root ; COMMAND=/bin/bash
+2026-12-14T16:00:05 web-prod-01 sshd[18289]: Accepted password for deploy from 10.20.0.50 port 57386 ssh2
+2026-12-14T16:00:05 web-prod-01 sshd[63814]: pam_unix(sshd:session): session opened for user deploy(uid=1001) by (uid=0)
+2026-12-14T16:00:56 web-prod-01 sshd[54330]: Accepted password for alice from 10.20.0.11 port 53228 ssh2
+2026-12-14T16:00:56 web-prod-01 sshd[63619]: pam_unix(sshd:session): session opened for user alice(uid=1001) by (uid=0)

@@ -18,8 +18,7 @@ from backend.app.auth.jwt import get_password_hash, decode_access_token
 from backend.app.auth.deps import get_current_user
 from backend.app.websocket.manager import ws_manager
 from backend.app.services.watchdog_monitor import monitor_service
-from backend.app.utils.log_parsers import parse_log_file
-from backend.app.detectors.engine import run_detection
+from backend.app.services.ingest import analyze_sample_logs
 
 from backend.app.api.auth import router as auth_router
 from backend.app.api.dashboard import router as dashboard_router
@@ -100,36 +99,12 @@ def seed_database():
             db.add(analyst_user)
             db.commit()
 
-        # Seed default log files analysis if database is empty
-        if db.query(Alert).count() == 0:
-            log_dir = os.path.join(BASE_DIR, "logs")
-            all_events = []
-            for fname, ltype in [("auth.log", "auth"), ("syslog", "syslog")]:
-                fpath = os.path.join(log_dir, fname)
-                if os.path.isfile(fpath):
-                    all_events.extend(parse_log_file(fpath, ltype))
-
-            if all_events:
-                alerts = run_detection(all_events)
-                for a in alerts:
-                    new_alert = Alert(
-                        timestamp=a.get("timestamp"),
-                        source_ip=a.get("source_ip"),
-                        destination_ip=a.get("destination_ip"),
-                        severity=a.get("severity"),
-                        attack_type=a.get("attack_type"),
-                        description=a.get("description"),
-                        log_source=a.get("log_source"),
-                        status="OPEN",
-                        mitre_technique_id=a.get("mitre_technique_id"),
-                        mitre_technique_name=a.get("mitre_technique_name"),
-                        mitre_tactic=a.get("mitre_tactic"),
-                        recommendation=a.get("recommendation"),
-                        raw_log=a.get("raw_log")
-                    )
-                    db.add(new_alert)
-                db.commit()
-                print(f"[STARTUP] Pre-loaded {len(alerts)} alerts from default log files.")
+        # Load the bundled demo logs into an empty database
+        demo = os.getenv("SEED_DEMO_DATA", "true").strip().lower() not in ("0", "false", "no")
+        if demo and db.query(Alert).count() == 0:
+            results = analyze_sample_logs(db)
+            print(f"[STARTUP] Loaded demo data from samples/: {results['parsed']} events, "
+                  f"{results['alerts_generated']} alerts.")
     except Exception as exc:
         print(f"[STARTUP] Error during startup seeding: {exc}")
     finally:
