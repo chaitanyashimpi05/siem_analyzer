@@ -7,7 +7,6 @@ export default function Register() {
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [role, setRole] = useState('Analyst');
   const [error, setError] = useState('');
   const { register, loading } = useAuth();
   const navigate = useNavigate();
@@ -15,7 +14,7 @@ export default function Register() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
-    const res = await register(username, email, password, role);
+    const res = await register(username, email, password);
     if (res.success) {
       navigate('/');
     } else {
@@ -81,22 +80,12 @@ export default function Register() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="w-full pl-9 pr-4 py-2.5 bg-slate-900 border border-slate-800 rounded-lg text-sm text-slate-200 focus:outline-none focus:border-blue-500 font-mono"
-                placeholder="Min 6 characters..."
+                placeholder="Min 8 characters..."
               />
             </div>
           </div>
 
-          <div className="space-y-1">
-            <label className="text-xs font-semibold text-slate-300 font-mono">ROLE ASSIGNMENT</label>
-            <select
-              value={role}
-              onChange={(e) => setRole(e.target.value)}
-              className="w-full px-4 py-2.5 bg-slate-900 border border-slate-800 rounded-lg text-sm text-slate-200 focus:outline-none focus:border-blue-500 font-mono"
-            >
-              <option value="Analyst">SOC Analyst</option>
-              <option value="Admin">SOC Admin</option>
-            </select>
-          </div>
+          <p className="text-[11px] text-slate-500 font-mono">New accounts are created with the Analyst role. An Admin can promote them.</p>
 
           <button
             type="submit"

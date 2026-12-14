@@ -5,19 +5,20 @@ from backend.app.database.session import get_db
 from backend.app.auth.jwt import decode_access_token
 from backend.app.models.user import User
 
-security = HTTPBearer()
+security = HTTPBearer(auto_error=False)
 
 def get_current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(security),
+    credentials: HTTPAuthorizationCredentials | None = Depends(security),
     db: Session = Depends(get_db)
 ) -> User:
-    token = credentials.credentials
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Could not validate credentials",
         headers={"WWW-Authenticate": "Bearer"},
     )
-    payload = decode_access_token(token)
+    if credentials is None:
+        raise credentials_exception
+    payload = decode_access_token(credentials.credentials)
     if payload is None:
         raise credentials_exception
     

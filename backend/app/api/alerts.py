@@ -7,6 +7,7 @@ from backend.app.database.session import get_db
 from backend.app.models.alert import Alert
 from backend.app.schemas.alert import AlertResponse, AlertStatusUpdate
 from backend.app.services.threat_intel import get_threat_intel
+from backend.app.auth.deps import require_role
 
 router = APIRouter(prefix="/alerts", tags=["Alerts"])
 
@@ -99,7 +100,7 @@ def update_alert_status(alert_id: int, update_data: AlertStatusUpdate, db: Sessi
     db.refresh(alert)
     return alert
 
-@router.delete("/{alert_id}")
+@router.delete("/{alert_id}", dependencies=[Depends(require_role(["Admin"]))])
 def delete_alert(alert_id: int, db: Session = Depends(get_db)):
     alert = db.query(Alert).filter(Alert.id == alert_id).first()
     if not alert:

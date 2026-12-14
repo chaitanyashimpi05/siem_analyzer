@@ -23,7 +23,7 @@ def register_user(user_in: UserCreate, db: Session = Depends(get_db)):
         username=user_in.username,
         email=user_in.email,
         password_hash=get_password_hash(user_in.password),
-        role=user_in.role if user_in.role in ("Admin", "Analyst") else "Analyst"
+        role="Analyst"  # public sign-up never grants Admin
     )
     db.add(new_user)
     db.commit()

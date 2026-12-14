@@ -31,10 +31,10 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const register = async (username, email, password, role = 'Analyst') => {
+  const register = async (username, email, password) => {
     setLoading(true);
     try {
-      await API.post('/auth/register', { username, email, password, role });
+      await API.post('/auth/register', { username, email, password });
       return await login(username, password);
     } catch (err) {
       return {

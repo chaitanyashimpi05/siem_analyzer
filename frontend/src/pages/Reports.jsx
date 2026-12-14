@@ -24,6 +24,21 @@ export default function Reports() {
     fetchReports();
   }, []);
 
+  // Fetch with the auth header (a plain link can't send it), then save the blob.
+  const handleDownload = async (report) => {
+    try {
+      const res = await API.get(report.download_url.replace(/^\/api/, ''), { responseType: 'blob' });
+      const url = URL.createObjectURL(res.data);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = report.filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
   const handleGenerate = async (type) => {
     setGenerating(true);
     try {
@@ -119,14 +134,12 @@ export default function Reports() {
                   </td>
                   <td className="p-3 text-slate-400">{new Date(report.generated_at).toLocaleString()}</td>
                   <td className="p-3 text-right">
-                    <a
-                      href={report.download_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                    <button
+                      onClick={() => handleDownload(report)}
                       className="px-3 py-1 bg-slate-800 hover:bg-slate-700 text-blue-400 border border-slate-700 rounded transition-colors inline-flex items-center gap-1"
                     >
                       <Download className="w-3.5 h-3.5" /> Download
-                    </a>
+                    </button>
                   </td>
                 </tr>
               ))}

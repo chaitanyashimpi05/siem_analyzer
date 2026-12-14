@@ -65,6 +65,8 @@ def list_reports(db: Session = Depends(get_db)):
 
 @router.get("/{filename}/download")
 def download_report(filename: str):
+    if filename != os.path.basename(filename) or not filename.endswith((".pdf", ".html")):
+        raise HTTPException(status_code=400, detail="Invalid report filename")
     fpath = os.path.join(REPORT_DIR, filename)
     if not os.path.isfile(fpath):
         raise HTTPException(status_code=404, detail="Report file not found")

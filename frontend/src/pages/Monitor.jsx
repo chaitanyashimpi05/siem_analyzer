@@ -23,7 +23,8 @@ export default function Monitor() {
 
     // Listen to live alerts over WebSocket
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${window.location.host}/ws/alerts`;
+    const token = encodeURIComponent(localStorage.getItem('siem_token') || '');
+    const wsUrl = `${protocol}//${window.location.host}/ws/alerts?token=${token}`;
     const ws = new WebSocket(wsUrl);
 
     ws.onmessage = (event) => {

@@ -1,4 +1,5 @@
 import os
+import secrets
 import bcrypt
 from datetime import datetime, timedelta
 from jose import JWTError, jwt
@@ -6,7 +7,12 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-SECRET_KEY = os.getenv("SECRET_KEY", "09d25e094faa6ca2556c818166b7a9563b93f7099f6f0f4caa6cf63b88e8d3e7")
+SECRET_KEY = os.getenv("SECRET_KEY", "").strip()
+if not SECRET_KEY:
+    # No key configured: use a random one so tokens can't be forged with a
+    # value published in the repo. Tokens stop working after a restart.
+    SECRET_KEY = secrets.token_hex(32)
+    print("[AUTH] SECRET_KEY not set; using a random key for this run. Set it in .env.")
 ALGORITHM = os.getenv("ALGORITHM", "HS256")
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "480"))
 

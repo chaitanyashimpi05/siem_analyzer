@@ -1,9 +1,8 @@
 import os
 import sys
 import asyncio
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Depends, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 from dotenv import load_dotenv
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -14,7 +13,8 @@ load_dotenv()
 
 from backend.app.database.session import Base, engine, SessionLocal
 from backend.app.models import User, Alert, Log, Report
-from backend.app.auth.jwt import get_password_hash
+from backend.app.auth.jwt import get_password_hash, decode_access_token
+from backend.app.auth.deps import get_current_user
 from backend.app.websocket.manager import ws_manager
 from backend.app.utils.log_parsers import parse_log_file
 from backend.app.detectors.engine import run_detection
@@ -46,24 +46,18 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Static Files
-REPORTS_DIR = os.path.join(BASE_DIR, "reports")
-UPLOADS_DIR = os.path.join(BASE_DIR, "uploads")
-os.makedirs(REPORTS_DIR, exist_ok=True)
-os.makedirs(UPLOADS_DIR, exist_ok=True)
+# Output directories (served only through authenticated API routes)
+os.makedirs(os.path.join(BASE_DIR, "reports"), exist_ok=True)
+os.makedirs(os.path.join(BASE_DIR, "uploads"), exist_ok=True)
 
-app.mount("/static/reports", StaticFiles(directory=REPORTS_DIR), name="reports_static")
-app.mount("/static/uploads", StaticFiles(directory=UPLOADS_DIR), name="uploads_static")
-
-# Routers
+# Public routers
 app.include_router(auth_router, prefix="/api")
-app.include_router(dashboard_router, prefix="/api")
-app.include_router(alerts_router, prefix="/api")
-app.include_router(logs_router, prefix="/api")
-app.include_router(reports_router, prefix="/api")
-app.include_router(monitor_router, prefix="/api")
 app.include_router(health_router, prefix="/api")
-app.include_router(intel_router, prefix="/api")
+
+# Everything else requires a valid JWT
+protected = [Depends(get_current_user)]
+for r in (dashboard_router, alerts_router, logs_router, reports_router, monitor_router, intel_router):
+    app.include_router(r, prefix="/api", dependencies=protected)
 
 
 @app.on_event("startup")
@@ -134,6 +128,11 @@ def on_startup():
 
 @app.websocket("/ws/alerts")
 async def websocket_alerts_feed(websocket: WebSocket):
+    # Browsers can't set headers on WebSockets, so the JWT comes as ?token=
+    token = websocket.query_params.get("token", "")
+    if not token or decode_access_token(token) is None:
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
     await ws_manager.connect(websocket)
     try:
         while True:
