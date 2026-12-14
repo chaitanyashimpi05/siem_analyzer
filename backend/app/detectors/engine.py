@@ -8,13 +8,22 @@ privilege escalation, and invalid user probes, plus expanded web app, network, a
 """
 
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from collections import defaultdict
+from urllib.parse import unquote_plus
 
 BRUTE_FORCE_THRESHOLD = 5
 ACTIVITY_SPIKE_FACTOR = 3.0
 OFF_HOURS_START = 2
 OFF_HOURS_END = 5
+IMPOSSIBLE_TRAVEL_WINDOW = timedelta(minutes=60)
+
+# Test IOCs: hashes of the EICAR anti-virus test file (safe, industry-standard
+# test signature). Replace or extend with a real threat feed in production.
+IOC_HASHES = {
+    "44d88612fea8a8f36de82e1278abb02f",                                  # EICAR MD5
+    "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f",  # EICAR SHA-256
+}
 
 SUSPICIOUS_IPS = {
     "45.33.32.156", "185.220.101.1", "91.92.93.94", "198.51.100.44", "203.0.113.88"
@@ -27,6 +36,15 @@ SUSPICIOUS_USER_AGENTS = [
 SENSITIVE_PATHS = [
     "/etc/passwd", "/etc/shadow", "/.env", "/wp-config.php", "/.git/config", "/id_rsa", "/config.json"
 ]
+
+
+def _decoded(raw: str) -> str:
+    """URL-decode a log line (twice, to catch double encoding) so that
+    payloads like UNION%20SELECT are matched the same as UNION SELECT."""
+    try:
+        return unquote_plus(unquote_plus(raw))
+    except Exception:
+        return raw
 
 
 def _make_alert(
@@ -163,11 +181,20 @@ def rule_suspicious_ip(events: list) -> list:
 # ── RULE 4: SQL Injection ────────────────────────────────────────────────────
 def rule_sql_injection(events: list) -> list:
     alerts = []
-    sqli_pattern = re.compile(r"(\bunion\b.*\bselect\b|\bselect\b.*\bfrom\b|' OR ''='|' OR '1'='1|--\s*$|;\s*drop\b|\bexec\b|\bcast\b)", re.IGNORECASE)
+    sqli_pattern = re.compile(
+        r"\bunion(\s|/\*.*?\*/)+(all(\s|/\*.*?\*/)+)?select\b"      # UNION-based
+        r"|'\s*(or|and)\s+'?\w*'?\s*=\s*'?\w*"                       # ' OR '1'='1 tautology
+        r"|'\s*(--|#|/\*)"                                             # quote then comment
+        r"|;\s*(drop|delete|insert|update|truncate|shutdown)\s+\w"    # stacked queries
+        r"|\b(sleep|benchmark|pg_sleep)\s*\(|\bwaitfor\s+delay\b"     # time-based blind
+        r"|\bcast\s*\(\s*\(?\s*select\b|\binformation_schema\b"     # error-based / recon
+        r"|\bexec\s+(xp|sp)_\w+",                                     # MSSQL procedures
+        re.IGNORECASE,
+    )
 
     for ev in events:
         raw = ev.get("raw", "")
-        if sqli_pattern.search(raw):
+        if sqli_pattern.search(_decoded(raw)):
             alerts.append(_make_alert(
                 attack_type="SQL Injection",
                 severity="CRITICAL",
@@ -191,7 +218,7 @@ def rule_xss(events: list) -> list:
 
     for ev in events:
         raw = ev.get("raw", "")
-        if xss_pattern.search(raw):
+        if xss_pattern.search(_decoded(raw)):
             alerts.append(_make_alert(
                 attack_type="Cross-Site Scripting (XSS)",
                 severity="HIGH",
@@ -215,7 +242,7 @@ def rule_command_injection(events: list) -> list:
 
     for ev in events:
         raw = ev.get("raw", "")
-        if cmd_pattern.search(raw):
+        if cmd_pattern.search(_decoded(raw)):
             alerts.append(_make_alert(
                 attack_type="Command Injection",
                 severity="CRITICAL",
@@ -261,8 +288,9 @@ def rule_sensitive_file_access(events: list) -> list:
     alerts = []
     for ev in events:
         raw = ev.get("raw", "")
+        decoded = _decoded(raw)
         for path in SENSITIVE_PATHS:
-            if path in raw:
+            if path in decoded:
                 alerts.append(_make_alert(
                     attack_type="Sensitive File Access",
                     severity="HIGH",
@@ -449,41 +477,51 @@ def rule_invalid_user_probe(events: list) -> list:
 
 # ── RULE 15: Impossible Travel ────────────────────────────────────────────────
 def rule_impossible_travel(events: list) -> list:
+    """Same account logging in successfully from two different IPs within
+    IMPOSSIBLE_TRAVEL_WINDOW. (Uses IP change as the signal; enrich with GeoIP
+    distance for a stricter check.)"""
     alerts = []
     logins_by_user = defaultdict(list)
     for ev in events:
-        if ev.get("event_type") == "SUCCESSFUL_LOGIN" and ev.get("ip") not in ("N/A", "localhost", "127.0.0.1"):
-            logins_by_user[ev.get("username")].append(ev)
+        if ev.get("event_type") != "SUCCESSFUL_LOGIN" or ev.get("ip") in ("N/A", "localhost", "127.0.0.1"):
+            continue
+        try:
+            when = datetime.fromisoformat(ev.get("timestamp"))
+        except Exception:
+            continue
+        logins_by_user[ev.get("username")].append((when, ev))
 
     for user, logins in logins_by_user.items():
-        if len(logins) >= 2:
-            ips = {l.get("ip") for l in logins}
-            if len(ips) >= 2:
-                first = logins[0]
+        logins.sort(key=lambda pair: pair[0])
+        for (t1, first), (t2, second) in zip(logins, logins[1:]):
+            if first.get("ip") != second.get("ip") and t2 - t1 <= IMPOSSIBLE_TRAVEL_WINDOW:
+                minutes = int((t2 - t1).total_seconds() // 60)
                 alerts.append(_make_alert(
                     attack_type="Impossible Travel",
                     severity="HIGH",
-                    source_ip=first.get("ip"),
-                    description=f"User '{user}' logged in from multiple geographically distinct IPs within short timeframe ({', '.join(ips)}).",
-                    raw_log=first.get("raw", ""),
-                    timestamp=first.get("timestamp"),
-                    log_source=first.get("source", "auth.log"),
-                    mitre_id="T1078.004",
-                    mitre_name="Cloud Accounts",
+                    source_ip=second.get("ip"),
+                    description=(f"User '{user}' logged in from {first.get('ip')} and then "
+                                 f"{second.get('ip')} only {minutes} min apart."),
+                    raw_log=second.get("raw", ""),
+                    timestamp=second.get("timestamp"),
+                    log_source=second.get("source", "auth.log"),
+                    mitre_id="T1078",
+                    mitre_name="Valid Accounts",
                     mitre_tactic="Initial Access",
                     recommendation="Revoke active sessions for user and trigger immediate password reset."
                 ))
+                break  # one alert per user
     return alerts
 
 
 # ── RULE 16: IOC Signature Matching ───────────────────────────────────────────
 def rule_ioc_match(events: list) -> list:
     alerts = []
-    ioc_hashes = {"44d888234a9730047306f4f010956122", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}
     for ev in events:
         raw = ev.get("raw", "")
-        for hash_val in ioc_hashes:
-            if hash_val in raw:
+        lowered = raw.lower()
+        for hash_val in IOC_HASHES:
+            if hash_val in lowered:
                 alerts.append(_make_alert(
                     attack_type="IOC Signature Match",
                     severity="CRITICAL",
