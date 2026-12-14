@@ -6,6 +6,7 @@ from backend.app.database.session import get_db
 from backend.app.models.log import Log
 from backend.app.utils.log_parsers import parse_log_text
 from backend.app.services.ingest import detect_log_type, save_events, save_alerts, analyze_sample_logs
+from backend.app.services.correlation import correlate_new_alerts
 from backend.app.detectors.engine import run_detection
 from backend.app.services.notifications import dispatch_alert_notifications
 from backend.app.websocket.manager import ws_manager
@@ -37,6 +38,7 @@ async def upload_log_file(file: UploadFile = File(...), db: Session = Depends(ge
     save_events(db, events, filename)
     new_alerts = save_alerts(db, alerts, default_source=filename)
     db.commit()
+    correlate_new_alerts(db)
 
     if new_alerts:
         dispatch_alert_notifications(new_alerts)

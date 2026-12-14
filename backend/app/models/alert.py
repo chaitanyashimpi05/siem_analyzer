@@ -1,5 +1,5 @@
 from datetime import datetime
-from sqlalchemy import Column, Integer, String, Text, DateTime
+from sqlalchemy import Column, Integer, String, Text, DateTime, ForeignKey
 from backend.app.database.session import Base
 
 class Alert(Base):
@@ -21,4 +21,6 @@ class Alert(Base):
     mitre_tactic = Column(String(100), default="Credential Access")
     recommendation = Column(Text, default="Investigate source IP and apply firewall rules if necessary.")
     raw_log = Column(Text, default="")
+    username = Column(String(100), index=True, nullable=True)   # account that acted (logged in, ran sudo)
+    incident_id = Column(Integer, ForeignKey("incidents.id"), index=True, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)

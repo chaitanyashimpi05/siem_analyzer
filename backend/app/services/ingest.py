@@ -11,6 +11,7 @@ from backend.app.models.alert import Alert
 from backend.app.models.log import Log
 from backend.app.utils.log_parsers import parse_log_file
 from backend.app.detectors.engine import run_detection
+from backend.app.services.correlation import correlate_new_alerts
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 SAMPLES_DIR = os.path.join(BASE_DIR, "samples")
@@ -72,6 +73,7 @@ def save_alerts(db: Session, alerts: list, default_source: str | None = None) ->
             mitre_tactic=a.get("mitre_tactic"),
             recommendation=a.get("recommendation"),
             raw_log=a.get("raw_log"),
+            username=a.get("username"),
         ))
         new_alerts.append(a)
     return new_alerts
@@ -96,6 +98,7 @@ def analyze_sample_logs(db: Session) -> dict:
 
     new_alerts = save_alerts(db, run_detection(all_events)) if all_events else []
     db.commit()
+    correlate_new_alerts(db)
     result["alerts_generated"] = len(new_alerts)
     result["new_alerts"] = new_alerts
     return result

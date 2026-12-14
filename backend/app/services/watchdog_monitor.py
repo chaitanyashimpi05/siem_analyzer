@@ -21,6 +21,7 @@ from backend.app.utils.log_parsers import parse_log_text
 from backend.app.detectors.engine import run_detection
 from backend.app.database.session import SessionLocal
 from backend.app.services.ingest import detect_log_type, save_events, save_alerts
+from backend.app.services.correlation import correlate_new_alerts
 from backend.app.services.notifications import dispatch_alert_notifications
 from backend.app.websocket.manager import ws_manager
 
@@ -95,6 +96,7 @@ class LogFileHandler(FileSystemEventHandler):
                 save_events(db, events, filename)
                 new_alerts = save_alerts(db, alerts, default_source=filename)
                 db.commit()
+                correlate_new_alerts(db)
             except Exception as exc:
                 db.rollback()
                 print(f"[WATCHDOG] Error processing {filepath}: {exc}")

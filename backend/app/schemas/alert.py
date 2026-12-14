@@ -24,6 +24,8 @@ class AlertResponse(BaseModel):
     mitre_tactic: str
     recommendation: str
     raw_log: str
+    username: Optional[str] = None
+    incident_id: Optional[int] = None
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)

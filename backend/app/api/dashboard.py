@@ -4,6 +4,7 @@ from sqlalchemy import func
 from backend.app.database.session import get_db
 from backend.app.models.alert import Alert
 from backend.app.models.log import Log
+from backend.app.models.incident import Incident
 from backend.app.services.watchdog_monitor import monitor_service
 
 router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
@@ -33,6 +34,10 @@ def get_dashboard_summary(db: Session = Depends(get_db)):
 
     recent_alerts = db.query(Alert).order_by(Alert.created_at.desc()).limit(10).all()
     total_logs = db.query(Log).count()
+    incidents_total = db.query(Incident).count()
+    incidents_active = db.query(Incident).filter(Incident.status.in_(("OPEN", "INVESTIGATING"))).count()
+    incidents_critical = db.query(Incident).filter(
+        Incident.status.in_(("OPEN", "INVESTIGATING")), Incident.severity == "CRITICAL").count()
 
     # Category breakdown
     categories_query = db.query(
@@ -52,6 +57,9 @@ def get_dashboard_summary(db: Session = Depends(get_db)):
             "resolved": resolved_count,
             "false_positive": fp_count,
             "total_logs": total_logs,
+            "incidents_total": incidents_total,
+            "incidents_active": incidents_active,
+            "incidents_critical": incidents_critical,
             "monitor_active": monitor_service.is_running
         },
         "top_ips": top_ips,

@@ -90,8 +90,11 @@ def _make_alert(
     mitre_id: str = "T1110",
     mitre_name: str = "Brute Force",
     mitre_tactic: str = "Credential Access",
-    recommendation: str = "Investigate event details and isolate source IP if suspicious."
+    recommendation: str = "Investigate event details and isolate source IP if suspicious.",
+    username: str | None = None,
 ) -> dict:
+    """`username` is the account that *acted* (logged in, ran sudo), not the
+    account an attacker targeted. Incident correlation links alerts on it."""
     return {
         "attack_type": attack_type,
         "severity": severity,
@@ -105,6 +108,7 @@ def _make_alert(
         "mitre_technique_name": mitre_name,
         "mitre_tactic": mitre_tactic,
         "recommendation": recommendation,
+        "username": username,
     }
 
 
@@ -417,7 +421,8 @@ def rule_privilege_escalation(events: list) -> list:
                 mitre_id="T1548",
                 mitre_name="Abuse Elevation Control Mechanism",
                 mitre_tactic="Privilege Escalation",
-                recommendation="Audit sudoers policy and verify administrator session history."
+                recommendation="Audit sudoers policy and verify administrator session history.",
+                username=ev.get("username"),
             ))
     return alerts
 
@@ -446,7 +451,8 @@ def rule_off_hours_login(events: list) -> list:
                 mitre_id="T1078",
                 mitre_name="Valid Accounts",
                 mitre_tactic="Defense Evasion",
-                recommendation="Confirm with account owner if off-hours access was authorized."
+                recommendation="Confirm with account owner if off-hours access was authorized.",
+                username=ev.get("username"),
             ))
     return alerts
 
@@ -547,7 +553,8 @@ def rule_impossible_travel(events: list) -> list:
                     mitre_id="T1078",
                     mitre_name="Valid Accounts",
                     mitre_tactic="Initial Access",
-                    recommendation="Revoke active sessions for user and trigger immediate password reset."
+                    recommendation="Revoke active sessions for user and trigger immediate password reset.",
+                    username=user,
                 ))
                 break  # one alert per user
     return alerts

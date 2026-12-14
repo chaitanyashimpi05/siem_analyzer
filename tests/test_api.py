@@ -153,3 +153,42 @@ def test_analyze_endpoint_loads_demo_samples(analyst_headers):
     # running it again must not duplicate alerts
     again = client.post("/api/logs/analyze", headers=analyst_headers).json()["results"]
     assert again["alerts_generated"] == 0
+
+
+def test_incidents_require_auth():
+    assert client.get("/api/incidents").status_code == 401
+
+
+def test_incident_list_detail_and_resolve(analyst_headers):
+    client.post("/api/logs/analyze", headers=analyst_headers)   # demo data -> incidents
+    data = client.get("/api/incidents", headers=analyst_headers).json()
+    assert data["total"] >= 6
+    severities = [i["severity"] for i in data["incidents"]]
+    rank = {"CRITICAL": 4, "HIGH": 3, "MEDIUM": 2, "LOW": 1}
+    assert severities == sorted(severities, key=rank.get, reverse=True)
+
+    takeover = next(i for i in data["incidents"] if i["primary_ip"] == "192.0.2.77")
+    detail = client.get(f"/api/incidents/{takeover['id']}", headers=analyst_headers).json()
+    assert len(detail["alerts"]) == takeover["alert_count"]
+    assert len(detail["kill_chain"]) == 14
+    assert {k["tactic"] for k in detail["kill_chain"] if k["observed"]} == set(takeover["tactics"])
+    times = [a["timestamp"] for a in detail["alerts"]]
+    assert times == sorted(times)
+
+    bad = client.patch(f"/api/incidents/{takeover['id']}", headers=analyst_headers, json={"status": "DONE"})
+    assert bad.status_code == 400
+    res = client.patch(f"/api/incidents/{takeover['id']}", headers=analyst_headers,
+                       json={"status": "resolved", "analyst_notes": "contained"})
+    assert res.json()["status"] == "RESOLVED"
+    detail = client.get(f"/api/incidents/{takeover['id']}", headers=analyst_headers).json()
+    assert {a["status"] for a in detail["alerts"]} == {"RESOLVED"}
+    assert detail["analyst_notes"] == "contained"
+
+
+def test_incident_404(analyst_headers):
+    assert client.get("/api/incidents/999999", headers=analyst_headers).status_code == 404
+
+
+def test_dashboard_reports_incidents(analyst_headers):
+    stats = client.get("/api/dashboard", headers=analyst_headers).json()["stats"]
+    assert {"incidents_total", "incidents_active", "incidents_critical"} <= set(stats)

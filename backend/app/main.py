@@ -19,6 +19,8 @@ from backend.app.auth.deps import get_current_user
 from backend.app.websocket.manager import ws_manager
 from backend.app.services.watchdog_monitor import monitor_service
 from backend.app.services.ingest import analyze_sample_logs
+from backend.app.services.correlation import correlate_new_alerts
+from backend.app.database.migrate import add_missing_columns
 
 from backend.app.api.auth import router as auth_router
 from backend.app.api.dashboard import router as dashboard_router
@@ -28,6 +30,7 @@ from backend.app.api.reports import router as reports_router
 from backend.app.api.monitor import router as monitor_router
 from backend.app.api.health import router as health_router
 from backend.app.api.intel import router as intel_router
+from backend.app.api.incidents import router as incidents_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -66,12 +69,15 @@ app.include_router(health_router, prefix="/api")
 
 # Everything else requires a valid JWT
 protected = [Depends(get_current_user)]
-for r in (dashboard_router, alerts_router, logs_router, reports_router, monitor_router, intel_router):
+for r in (dashboard_router, alerts_router, incidents_router, logs_router, reports_router, monitor_router, intel_router):
     app.include_router(r, prefix="/api", dependencies=protected)
 
 
 def seed_database():
     Base.metadata.create_all(bind=engine)
+    added = add_missing_columns(engine, Base)   # databases from older versions
+    if added:
+        print(f"[STARTUP] Added database columns: {', '.join(added)}")
     db = SessionLocal()
     try:
         # Seed default admin user
@@ -105,6 +111,11 @@ def seed_database():
             results = analyze_sample_logs(db)
             print(f"[STARTUP] Loaded demo data from samples/: {results['parsed']} events, "
                   f"{results['alerts_generated']} alerts.")
+
+        # Group any alerts stored before incidents existed
+        touched = correlate_new_alerts(db)
+        if touched:
+            print(f"[STARTUP] Correlated existing alerts into {len(touched)} incident(s).")
     except Exception as exc:
         print(f"[STARTUP] Error during startup seeding: {exc}")
     finally:
