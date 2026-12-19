@@ -23,4 +23,5 @@ class Alert(Base):
     raw_log = Column(Text, default="")
     username = Column(String(100), index=True, nullable=True)   # account that acted (logged in, ran sudo)
     incident_id = Column(Integer, ForeignKey("incidents.id"), index=True, nullable=True)
+    rule_id = Column(String(120), index=True, nullable=True)     # builtin:<function> or sigma:<rule id>
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)

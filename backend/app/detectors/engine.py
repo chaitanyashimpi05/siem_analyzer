@@ -12,6 +12,8 @@ from datetime import datetime, timedelta
 from collections import defaultdict, Counter
 from urllib.parse import unquote_plus
 
+from backend.app.detectors import sigma
+
 BRUTE_FORCE_THRESHOLD = 5
 BRUTE_FORCE_WINDOW = timedelta(minutes=10)
 PORT_SCAN_THRESHOLD = 5
@@ -605,14 +607,23 @@ RULES = [
 ]
 
 
-def run_detection(events: list) -> list:
+def run_detection(events: list, use_sigma: bool | None = None) -> list:
+    """Run the built-in rules, then the loaded Sigma rules (unless disabled
+    with SIGMA_ENABLED=false or use_sigma=False)."""
     all_alerts = []
     for rule_fn in RULES:
         try:
-            results = rule_fn(events)
-            all_alerts.extend(results)
+            for alert in rule_fn(events):
+                alert.setdefault("rule_id", f"builtin:{rule_fn.__name__}")
+                all_alerts.append(alert)
         except Exception as exc:
             print(f"[DETECTION] Rule '{rule_fn.__name__}' error: {exc}")
+
+    if use_sigma if use_sigma is not None else sigma.sigma_enabled():
+        try:
+            all_alerts.extend(sigma.run_sigma(events))
+        except Exception as exc:
+            print(f"[DETECTION] Sigma evaluation error: {exc}")
 
     all_alerts.sort(key=lambda a: a.get("timestamp", ""), reverse=True)
     return all_alerts

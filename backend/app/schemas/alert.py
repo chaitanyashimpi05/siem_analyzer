@@ -26,6 +26,7 @@ class AlertResponse(BaseModel):
     raw_log: str
     username: Optional[str] = None
     incident_id: Optional[int] = None
+    rule_id: Optional[str] = None
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)

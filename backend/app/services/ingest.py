@@ -74,6 +74,7 @@ def save_alerts(db: Session, alerts: list, default_source: str | None = None) ->
             recommendation=a.get("recommendation"),
             raw_log=a.get("raw_log"),
             username=a.get("username"),
+            rule_id=a.get("rule_id"),
         ))
         new_alerts.append(a)
     return new_alerts

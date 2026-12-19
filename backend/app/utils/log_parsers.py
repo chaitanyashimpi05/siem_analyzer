@@ -81,14 +81,16 @@ def _parse_apache_time(value: str) -> str:
 
 
 def _extract_header(line: str):
+    """Returns (timestamp, message, process) from a syslog-style header;
+    (None, line, None) if the line has none."""
     m = SYSLOG_ISO_HEADER.match(line)
     if m:
-        return m.group("iso_time"), m.group("message")
+        return m.group("iso_time"), m.group("message"), m.group("process").lower()
     m = SYSLOG_BSD_HEADER.match(line)
     if m:
         ts = _build_timestamp(m.group("month"), m.group("day"), m.group("time"))
-        return ts, m.group("message")
-    return None, line
+        return ts, m.group("message"), m.group("process").lower()
+    return None, line, None
 
 
 def _parse_authlog_line(line: str) -> dict | None:
@@ -96,7 +98,7 @@ def _parse_authlog_line(line: str) -> dict | None:
     if not line:
         return None
 
-    timestamp, message = _extract_header(line)
+    timestamp, message, process = _extract_header(line)
     if not timestamp:
         timestamp = datetime.now().isoformat()
 
@@ -108,6 +110,7 @@ def _parse_authlog_line(line: str) -> dict | None:
             "username": m.group("user"),
             "event_type": "FAILED_LOGIN",
             "raw": line,
+            "process": process,
             "source": "auth.log"
         }
 
@@ -119,6 +122,7 @@ def _parse_authlog_line(line: str) -> dict | None:
             "username": m.group("user"),
             "event_type": "SUCCESSFUL_LOGIN",
             "raw": line,
+            "process": process,
             "source": "auth.log"
         }
 
@@ -130,6 +134,7 @@ def _parse_authlog_line(line: str) -> dict | None:
             "username": m.group("user"),
             "event_type": "INVALID_USER",
             "raw": line,
+            "process": process,
             "source": "auth.log"
         }
 
@@ -141,6 +146,7 @@ def _parse_authlog_line(line: str) -> dict | None:
             "username": m.group("user"),
             "event_type": "PRIVILEGE_ESCALATION",
             "raw": line,
+            "process": process,
             "source": "auth.log"
         }
 
@@ -152,7 +158,7 @@ def _parse_syslog_line(line: str) -> dict | None:
     if not line:
         return None
 
-    timestamp, message = _extract_header(line)
+    timestamp, message, process = _extract_header(line)
     if not timestamp:
         timestamp = datetime.now().isoformat()
 
@@ -164,6 +170,7 @@ def _parse_syslog_line(line: str) -> dict | None:
             "username": "N/A",
             "event_type": "PACKET_DROPPED",
             "raw": line,
+            "process": process,
             "source": "syslog"
         }
 
@@ -175,6 +182,7 @@ def _parse_syslog_line(line: str) -> dict | None:
             "username": m.group("user"),
             "event_type": "INVALID_USER",
             "raw": line,
+            "process": process,
             "source": "syslog"
         }
 
@@ -186,6 +194,7 @@ def _parse_syslog_line(line: str) -> dict | None:
             "username": m.group("user"),
             "event_type": "FAILED_LOGIN",
             "raw": line,
+            "process": process,
             "source": "syslog"
         }
 
@@ -212,6 +221,8 @@ def _parse_apache_access_line(line: str) -> dict | None:
             "url": url,
             "status_code": status,
             "user_agent": agent,
+            "method": m.group("method").upper(),
+            "referer": m.group("referer"),
             "event_type": "WEB_REQUEST",
             "raw": line,
             "source": "access.log"
@@ -290,7 +301,7 @@ def _parse_generic_line(line: str) -> dict | None:
 
     # Use the line's own syslog timestamp when it has one, so re-analysing
     # the same file gives the same alerts (and they deduplicate).
-    timestamp, _ = _extract_header(line)
+    timestamp, _, process = _extract_header(line)
 
     return {
         "timestamp": timestamp or datetime.now().isoformat(),
@@ -298,8 +309,24 @@ def _parse_generic_line(line: str) -> dict | None:
         "username": "unknown",
         "event_type": event_type,
         "raw": line,
+        "process": process,
         "source": "uploaded"
     }
+
+
+# Source label per log type, kept when a line falls back to the generic parser
+SOURCE_NAMES = {"auth": "auth.log", "syslog": "syslog", "apache": "access.log",
+                "windows": "windows.log", "json": "json"}
+
+
+def _parse_with_fallback(parser_fn, line: str, log_type: str) -> dict | None:
+    res = parser_fn(line)
+    if not res and log_type != "generic":
+        res = _parse_generic_line(line)
+        if res:
+            res["parser"] = "generic"   # no specific pattern matched
+            res["source"] = SOURCE_NAMES.get(log_type, res["source"])
+    return res
 
 
 PARSER_MAP = {
@@ -323,9 +350,7 @@ def parse_log_file(filepath: str, log_type: str = "auth") -> list[dict]:
     try:
         with open(filepath, "r", errors="replace") as fh:
             for line in fh:
-                res = parser_fn(line)
-                if not res and log_type != "generic":
-                    res = _parse_generic_line(line)
+                res = _parse_with_fallback(parser_fn, line, log_type)
                 if res:
                     events.append(res)
     except OSError as exc:
@@ -338,9 +363,7 @@ def parse_log_text(text: str, log_type: str = "generic") -> list[dict]:
     parser_fn = PARSER_MAP.get(log_type, _parse_generic_line)
     events = []
     for line in text.splitlines():
-        res = parser_fn(line)
-        if not res and log_type != "generic":
-            res = _parse_generic_line(line)
+        res = _parse_with_fallback(parser_fn, line, log_type)
         if res:
             events.append(res)
     return events
