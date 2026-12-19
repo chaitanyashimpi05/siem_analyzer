@@ -146,7 +146,12 @@ def test_correlation_is_idempotent(db):
 def test_sample_logs_become_one_incident_per_attacker(db):
     analyze_sample_logs(db)
     incs = incidents(db)
-    assert len(incs) == 6
+    # one per attacker IP, plus the backdoor-account alert: useradd logs name
+    # neither an IP nor the acting account, so there is nothing to link it on
+    attributed = [i for i in incs if i.entities]
+    unattributed = [i for i in incs if not i.entities]
+    assert len(attributed) == 6
+    assert [i.title for i in unattributed] == ["Privileged User Has Been Created from unknown source"]
     takeover = next(i for i in incs if i.primary_ip == "192.0.2.77")
     assert takeover.severity == "CRITICAL"
     tactics = set(takeover.tactics.split(","))

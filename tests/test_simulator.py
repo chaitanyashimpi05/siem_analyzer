@@ -41,11 +41,23 @@ def test_background_noise_raises_no_alerts(seed, tmp_path):
     assert alerts == []
 
 
+BUILTIN_RULE_IDS = {f"builtin:{fn.__name__}" for fn in RULES}
+SIGMA_RULES_EXERCISED = 9    # distinct SigmaHQ rules the scenarios trigger
+
+
+def rules_fired(alerts):
+    builtin = {a["rule_id"] for a in alerts if a["rule_id"].startswith("builtin:")}
+    sigma = {a["rule_id"] for a in alerts if a["rule_id"].startswith("sigma:")}
+    return builtin, sigma
+
+
 def test_full_run_covers_every_rule(tmp_path):
     sim = Simulator(str(tmp_path), live=False, seed=5, echo=False)
     run(sim, list(SCENARIOS))
     _, alerts = detect_dir(tmp_path)
-    assert len(attack_types(alerts) - {"Multiple Failed Logins"}) == len(RULES)
+    builtin, sigma = rules_fired(alerts)
+    assert builtin == BUILTIN_RULE_IDS
+    assert len(sigma) == SIGMA_RULES_EXERCISED
 
 
 def test_every_generated_line_is_parsed_by_its_own_parser(tmp_path):
@@ -54,9 +66,9 @@ def test_every_generated_line_is_parsed_by_its_own_parser(tmp_path):
     sim = Simulator(str(tmp_path), live=False, seed=9, echo=False)
     run(sim, list(SCENARIOS))
     events, _ = detect_dir(tmp_path)
-    fallback = [e for e in events if e["source"] == "uploaded"]
+    fallback = [e for e in events if e.get("parser") == "generic"]
     for e in fallback:
-        assert "session opened" in e["raw"] or "systemd" in e["raw"] or "clamd" in e["raw"], e["raw"]
+        assert e.get("process") in ("sshd", "systemd", "clamd", "useradd"), e["raw"]
 
 
 def test_attackers_use_documentation_ip_ranges(tmp_path):
@@ -87,4 +99,6 @@ def test_cli_fresh_removes_old_output(tmp_path):
 def test_bundled_samples_cover_every_rule():
     assert os.path.isdir(SAMPLES_DIR), "samples/ missing: run python -m simulator --instant --out samples"
     _, alerts = detect_dir(SAMPLES_DIR)
-    assert len(attack_types(alerts) - {"Multiple Failed Logins"}) == len(RULES)
+    builtin, sigma = rules_fired(alerts)
+    assert builtin == BUILTIN_RULE_IDS
+    assert len(sigma) == SIGMA_RULES_EXERCISED
