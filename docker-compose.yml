@@ -1,0 +1,15 @@
+# docker compose up --build   →   http://localhost:8000
+services:
+  siem:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      DEMO_MODE: "true"
+      SECRET_KEY: "${SECRET_KEY:-change-me-to-a-long-random-string}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:-}"     # empty: random each start
+      DEMO_RESET_HOURS: "6"
+      DEMO_SPEED: "2"
+      ABUSEIPDB_KEY: "${ABUSEIPDB_KEY:-}"
+      VIRUSTOTAL_KEY: "${VIRUSTOTAL_KEY:-}"
+    restart: unless-stopped

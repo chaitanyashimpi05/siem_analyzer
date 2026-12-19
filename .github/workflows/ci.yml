@@ -30,3 +30,22 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run build
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t siem-demo .
+      - name: Start in demo mode and smoke-test
+        run: |
+          docker run -d --name siem -p 8000:8000 -e DEMO_MODE=true -e SECRET_KEY=ci-smoke-test siem-demo
+          for i in $(seq 1 30); do curl -fs localhost:8000/api/health && break; sleep 2; done
+          curl -fs localhost:8000/api/health
+          curl -fs localhost:8000/api/demo | grep -q '"enabled":true'
+          curl -fs localhost:8000/ | grep -q '<div id="root">'
+          curl -fs localhost:8000/incidents | grep -q '<div id="root">'
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:8000/api/auth/login \
+                 -H 'Content-Type: application/json' -d '{"username":"admin","password":"admin123"}')
+          test "$code" = 401   # the demo never keeps the default admin password
+          docker logs siem | tail -20

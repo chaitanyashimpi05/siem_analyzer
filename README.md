@@ -119,9 +119,37 @@ npm run dev
 ```
 - Dashboard: http://localhost:5173
 
-On first start, two demo accounts are created: `admin` / `admin123` (Admin) and `analyst` / `analyst123` (Analyst). **Change or remove them before exposing the app anywhere.**
+On first start, two accounts are created: `admin` / `admin123` (Admin) and `analyst` / `analyst123` (Analyst). Set `ADMIN_PASSWORD` before exposing the app anywhere. In demo mode (below) the default admin password never works.
 
 On first start with an empty database, the logs in `samples/` are also analyzed, so the dashboard opens with demo alerts (about 190 events and 40 alerts, covering all 16 built-in rules and 9 Sigma rules). Set `SEED_DEMO_DATA=false` to skip this.
+
+### Or: one container with Docker
+
+```bash
+docker compose up --build
+```
+- App: http://localhost:8000 (the image builds the React app and the API serves it, so there's one server and one port)
+
+This starts in **demo mode**, the same setup as the hosted demo.
+
+---
+
+## 🌐 Hosted Demo
+
+Demo mode (`DEMO_MODE=true`) turns the app into a public, self-contained demo:
+
+- The login page offers a shared **Analyst** demo account. Sign-up is off, and the admin password comes from `ADMIN_PASSWORD` (random if unset), so visitors can never act as Admin.
+- The dashboard shows an **Attack this server** panel. A visitor picks a scenario (account takeover, web attack, recon, brute force, HTTP flood) and the simulator writes its log lines in real time. The file monitor is always on, so alerts, toasts and the incident appear live. One attack runs at a time.
+- Everything visitors can change (notes, statuses, uploads, reports) is wiped and the bundled samples are reloaded every `DEMO_RESET_HOURS` (default 6).
+- Uploads are capped at `MAX_UPLOAD_MB` (default 10).
+
+**Deploy it on Render (free):**
+
+1. Push the repo to GitHub.
+2. On [render.com](https://render.com): **New → Blueprint**, pick the repo. Render reads [`render.yaml`](render.yaml), builds the [`Dockerfile`](Dockerfile) and generates `SECRET_KEY`.
+3. Set `ADMIN_PASSWORD` when asked (or leave it empty for a random one), then deploy. Your demo URL is `https://<service-name>.onrender.com`.
+
+On the free plan the service sleeps after about 15 minutes without visitors, and the first request wakes it in about a minute. Its disk isn't persistent, so each wake-up starts fresh from the samples. The image runs anywhere that runs a container (Fly.io, Railway, a VPS); it listens on `$PORT`. CI builds the image and smoke-tests it in demo mode on every push.
 
 ---
 
@@ -201,6 +229,9 @@ The tests use a temporary database, so they never touch `siem.db`. They cover:
 | `POST` | `/api/reports/generate` | Generate a PDF or HTML report | Token |
 | `GET` | `/api/reports/{file}/download` | Download a generated report | Token |
 | `POST` | `/api/monitor/start` / `stop` | Control the real-time monitor | Token |
+| `GET` | `/api/demo` | Whether demo mode is on, and the shared demo account if so | Public |
+| `GET` / `POST` | `/api/demo/simulation` | Attack status / launch a scenario (demo mode) | Token |
+| `POST` | `/api/demo/reset` | Reset demo data now (demo mode) | Admin |
 | `WS` | `/ws/alerts?token=<jwt>` | Live alert stream | Token |
 
 ---
