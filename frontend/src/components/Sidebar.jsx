@@ -1,6 +1,6 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { LayoutDashboard, AlertTriangle, FileText, Activity, BarChart3, Layers } from 'lucide-react';
+import { LayoutDashboard, AlertTriangle, FileText, Activity, BarChart3, Layers, ShieldCheck } from 'lucide-react';
 
 export default function Sidebar() {
   const navItems = [
@@ -9,6 +9,7 @@ export default function Sidebar() {
     { name: 'Alert Center', path: '/alerts', icon: AlertTriangle },
     { name: 'Log Studio', path: '/logs', icon: FileText },
     { name: 'Real-Time Monitor', path: '/monitor', icon: Activity },
+    { name: 'Detection Rules', path: '/rules', icon: ShieldCheck },
     { name: 'Reports', path: '/reports', icon: BarChart3 },
   ];
 

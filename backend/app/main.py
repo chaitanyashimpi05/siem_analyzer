@@ -31,6 +31,7 @@ from backend.app.api.monitor import router as monitor_router
 from backend.app.api.health import router as health_router
 from backend.app.api.intel import router as intel_router
 from backend.app.api.incidents import router as incidents_router
+from backend.app.api.rules import router as rules_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -69,7 +70,8 @@ app.include_router(health_router, prefix="/api")
 
 # Everything else requires a valid JWT
 protected = [Depends(get_current_user)]
-for r in (dashboard_router, alerts_router, incidents_router, logs_router, reports_router, monitor_router, intel_router):
+for r in (dashboard_router, alerts_router, incidents_router, logs_router, reports_router, monitor_router,
+          intel_router, rules_router):
     app.include_router(r, prefix="/api", dependencies=protected)
 
 

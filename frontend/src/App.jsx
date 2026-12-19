@@ -13,6 +13,7 @@ import Incidents from './pages/Incidents';
 import Logs from './pages/Logs';
 import Monitor from './pages/Monitor';
 import Reports from './pages/Reports';
+import Rules from './pages/Rules';
 
 const ProtectedLayout = () => {
   const { isAuthenticated } = useAuth();
@@ -35,6 +36,7 @@ const ProtectedLayout = () => {
             <Route path="/logs" element={<Logs />} />
             <Route path="/monitor" element={<Monitor />} />
             <Route path="/reports" element={<Reports />} />
+            <Route path="/rules" element={<Rules />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </main>

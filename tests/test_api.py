@@ -11,7 +11,7 @@ Base.metadata.create_all(bind=engine)
 client = TestClient(app)
 
 PROTECTED_GETS = ["/api/dashboard", "/api/alerts", "/api/logs", "/api/reports",
-                  "/api/monitor/status", "/api/intel/8.8.8.8"]
+                  "/api/monitor/status", "/api/rules", "/api/intel/8.8.8.8"]
 
 
 def _create_user(username, role):
@@ -53,7 +53,7 @@ def test_protected_endpoints_reject_anonymous(path):
     assert client.get(path).status_code == 401
 
 
-@pytest.mark.parametrize("path", PROTECTED_GETS[:5])
+@pytest.mark.parametrize("path", PROTECTED_GETS[:6])
 def test_protected_endpoints_accept_token(path, analyst_headers):
     assert client.get(path, headers=analyst_headers).status_code == 200
 
@@ -192,3 +192,21 @@ def test_incident_404(analyst_headers):
 def test_dashboard_reports_incidents(analyst_headers):
     stats = client.get("/api/dashboard", headers=analyst_headers).json()["stats"]
     assert {"incidents_total", "incidents_active", "incidents_critical"} <= set(stats)
+
+
+def test_rule_catalogue(analyst_headers):
+    client.post("/api/logs/analyze", headers=analyst_headers)   # demo samples fire Sigma rules
+    data = client.get("/api/rules", headers=analyst_headers).json()
+    from backend.app.detectors.engine import RULES
+    assert [r["rule_id"] for r in data["builtin"]] == [f"builtin:{fn.__name__}" for fn in RULES]
+    assert all(r["description"] and r["technique_id"] for r in data["builtin"])
+    assert len(data["sigma"]) == 23 and data["skipped"] == []
+    fired = [r for r in data["sigma"] if r["alert_count"] > 0]
+    assert fired and all(r["author"] and r["last_fired"] for r in fired)
+
+
+def test_rule_reload_is_admin_only(analyst_headers, admin_headers):
+    assert client.post("/api/rules/reload", headers=analyst_headers).status_code == 403
+    res = client.post("/api/rules/reload", headers=admin_headers)
+    assert res.status_code == 200
+    assert len(res.json()["sigma"]) == 23

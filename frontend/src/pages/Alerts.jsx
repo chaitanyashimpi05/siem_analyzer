@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import API from '../services/api';
 import SeverityBadge from '../components/SeverityBadge';
+import RuleSourceBadge from '../components/RuleSourceBadge';
 import MitreBadge from '../components/MitreBadge';
 import ThreatIntelModal from '../components/ThreatIntelModal';
 import { Search, Download, Filter, CheckCircle, ShieldOff, Eye, RefreshCw, ChevronLeft, ChevronRight } from 'lucide-react';
@@ -186,7 +187,7 @@ export default function Alerts() {
                   <td className="p-4 font-mono text-xs text-slate-400 whitespace-nowrap">{alert.timestamp}</td>
                   <td className="p-4"><SeverityBadge severity={alert.severity} /></td>
                   <td className="p-4 font-bold text-slate-200">
-                    {alert.attack_type}
+                    {alert.attack_type} <RuleSourceBadge ruleId={alert.rule_id} />
                     {alert.incident_id && (
                       <Link to={`/incidents?id=${alert.incident_id}`}
                         className="block mt-1 text-[10px] font-mono font-normal text-blue-400 hover:text-blue-300">

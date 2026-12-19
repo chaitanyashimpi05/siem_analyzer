@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import API from '../services/api';
 import SeverityBadge from '../components/SeverityBadge';
 import MitreBadge from '../components/MitreBadge';
+import RuleSourceBadge from '../components/RuleSourceBadge';
 import ThreatIntelModal from '../components/ThreatIntelModal';
 import { Layers, Search, RefreshCw, Clock, User, Globe, CheckCircle, ShieldOff, Eye, RotateCcw } from 'lucide-react';
 
@@ -289,7 +290,7 @@ export default function Incidents() {
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-[11px] text-slate-500 font-mono">{fmt(a.timestamp)}</span>
                         <SeverityBadge severity={a.severity} />
-                        <span className="text-sm font-bold text-slate-200">{a.attack_type}</span>
+                        <span className="text-sm font-bold text-slate-200">{a.attack_type}</span> <RuleSourceBadge ruleId={a.rule_id} />
                         <span className="text-[11px] text-slate-500 font-mono">{a.mitre_tactic}</span>
                       </div>
                       <p className="text-xs text-slate-400 mt-1">{a.description}</p>
