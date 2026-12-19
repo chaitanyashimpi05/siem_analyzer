@@ -17,6 +17,9 @@ UPLOAD_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.pat
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 
+MAX_UPLOAD_BYTES = int(float(os.getenv("MAX_UPLOAD_MB", "10")) * 1_000_000)
+
+
 @router.post("/upload")
 async def upload_log_file(file: UploadFile = File(...), db: Session = Depends(get_db)):
     # Keep only the base name: the client controls this string, and a name
@@ -26,7 +29,9 @@ async def upload_log_file(file: UploadFile = File(...), db: Session = Depends(ge
         raise HTTPException(status_code=400, detail="No file uploaded")
 
     log_type = detect_log_type(filename)
-    contents = await file.read()
+    contents = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(contents) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail=f"File too large: the limit is {MAX_UPLOAD_BYTES // 1_000_000} MB.")
     text = contents.decode("utf-8", errors="replace")
 
     with open(os.path.join(UPLOAD_DIR, filename), "w", encoding="utf-8") as f:

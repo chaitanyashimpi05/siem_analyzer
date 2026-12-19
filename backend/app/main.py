@@ -1,8 +1,11 @@
 import os
 import sys
 import asyncio
+import secrets
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Depends, status
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Depends, HTTPException, status
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
 
@@ -14,13 +17,14 @@ load_dotenv()
 
 from backend.app.database.session import Base, engine, SessionLocal
 from backend.app.models import User, Alert, Log, Report
-from backend.app.auth.jwt import get_password_hash, decode_access_token
+from backend.app.auth.jwt import get_password_hash, verify_password, decode_access_token
 from backend.app.auth.deps import get_current_user
 from backend.app.websocket.manager import ws_manager
 from backend.app.services.watchdog_monitor import monitor_service
 from backend.app.services.ingest import analyze_sample_logs
 from backend.app.services.correlation import correlate_new_alerts
 from backend.app.database.migrate import add_missing_columns
+from backend.app.services import demo
 
 from backend.app.api.auth import router as auth_router
 from backend.app.api.dashboard import router as dashboard_router
@@ -32,11 +36,20 @@ from backend.app.api.health import router as health_router
 from backend.app.api.intel import router as intel_router
 from backend.app.api.incidents import router as incidents_router
 from backend.app.api.rules import router as rules_router
+from backend.app.api.demo import router as demo_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     seed_database()
+    reset_task = None
+    if demo.demo_enabled():
+        # The hosted demo is always watching, so a visitor's attack shows up live.
+        monitor_service.start(loop=asyncio.get_running_loop())
+        reset_task = asyncio.create_task(demo.reset_loop())
+        print(f"[DEMO] Demo mode on: data resets every {demo.reset_hours():g} h.")
     yield
+    if reset_task:
+        reset_task.cancel()
     if monitor_service.is_running:
         monitor_service.stop()
 
@@ -67,6 +80,7 @@ os.makedirs(os.path.join(BASE_DIR, "uploads"), exist_ok=True)
 # Public routers
 app.include_router(auth_router, prefix="/api")
 app.include_router(health_router, prefix="/api")
+app.include_router(demo_router, prefix="/api")      # its routes declare their own auth
 
 # Everything else requires a valid JWT
 protected = [Depends(get_current_user)]
@@ -82,34 +96,32 @@ def seed_database():
         print(f"[STARTUP] Added database columns: {', '.join(added)}")
     db = SessionLocal()
     try:
-        # Seed default admin user
+        # Admin password: ADMIN_PASSWORD if set. On the public demo, never the
+        # well-known default: without ADMIN_PASSWORD it is random each start.
+        admin_password = os.getenv("ADMIN_PASSWORD", "").strip()
+        if not admin_password and demo.demo_enabled():
+            admin_password = secrets.token_urlsafe(18)
+            print("[DEMO] ADMIN_PASSWORD not set; the admin account has a random password this run.")
         admin = db.query(User).filter(User.username == "admin").first()
         if not admin:
-            admin_user = User(
-                username="admin",
-                email="admin@siem.local",
-                password_hash=get_password_hash("admin123"),
-                role="Admin"
-            )
-            db.add(admin_user)
+            db.add(User(username="admin", email="admin@siem.local", role="Admin",
+                        password_hash=get_password_hash(admin_password or "admin123")))
             db.commit()
-            print("[STARTUP] Initialized default admin account (admin / admin123)")
+            print("[STARTUP] Created the admin account" + ("." if admin_password else " (admin / admin123)."))
+        elif admin_password and not verify_password(admin_password, admin.password_hash):
+            admin.password_hash = get_password_hash(admin_password)
+            db.commit()
+            print("[STARTUP] Admin password updated from ADMIN_PASSWORD / demo mode.")
 
-        # Seed default analyst user
-        analyst = db.query(User).filter(User.username == "analyst").first()
-        if not analyst:
-            analyst_user = User(
-                username="analyst",
-                email="analyst@siem.local",
-                password_hash=get_password_hash("analyst123"),
-                role="Analyst"
-            )
-            db.add(analyst_user)
+        # Analyst account (the shared account on the public demo)
+        if not db.query(User).filter(User.username == demo.DEMO_USERNAME).first():
+            db.add(User(username=demo.DEMO_USERNAME, email="analyst@siem.local", role="Analyst",
+                        password_hash=get_password_hash(demo.DEMO_PASSWORD)))
             db.commit()
 
         # Load the bundled demo logs into an empty database
-        demo = os.getenv("SEED_DEMO_DATA", "true").strip().lower() not in ("0", "false", "no")
-        if demo and db.query(Alert).count() == 0:
+        seed_samples = os.getenv("SEED_DEMO_DATA", "true").strip().lower() not in ("0", "false", "no")
+        if seed_samples and db.query(Alert).count() == 0:
             results = analyze_sample_logs(db)
             print(f"[STARTUP] Loaded demo data from samples/: {results['parsed']} events, "
                   f"{results['alerts_generated']} alerts.")
@@ -137,3 +149,21 @@ async def websocket_alerts_feed(websocket: WebSocket):
             await websocket.receive_text()
     except WebSocketDisconnect:
         ws_manager.disconnect(websocket)
+
+
+# ── Built frontend (single-server deployment) ────────────────────────────────
+# When frontend/dist exists (the Docker image builds it), serve the React app
+# from this server, so the UI, API and WebSocket share one origin.
+FRONTEND_DIST = os.getenv("FRONTEND_DIST", os.path.join(BASE_DIR, "frontend", "dist"))
+
+if os.path.isfile(os.path.join(FRONTEND_DIST, "index.html")):
+    app.mount("/assets", StaticFiles(directory=os.path.join(FRONTEND_DIST, "assets")), name="assets")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def serve_frontend(path: str):
+        if path.startswith("api/") or path == "api":
+            raise HTTPException(status_code=404, detail="Not found")
+        file = os.path.realpath(os.path.join(FRONTEND_DIST, path))
+        if path and file.startswith(os.path.realpath(FRONTEND_DIST) + os.sep) and os.path.isfile(file):
+            return FileResponse(file)
+        return FileResponse(os.path.join(FRONTEND_DIST, "index.html"))   # client-side routes

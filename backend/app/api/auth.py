@@ -6,10 +6,14 @@ from backend.app.schemas.user import UserCreate, UserLogin, UserResponse, Token
 from backend.app.auth.jwt import verify_password, get_password_hash, create_access_token
 from backend.app.auth.deps import get_current_user
 
+from backend.app.services.demo import demo_enabled
+
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 def register_user(user_in: UserCreate, db: Session = Depends(get_db)):
+    if demo_enabled():
+        raise HTTPException(status_code=403, detail="Sign-up is turned off on the public demo. Use the demo account.")
     existing_user = db.query(User).filter(
         (User.username == user_in.username) | (User.email == user_in.email)
     ).first()
