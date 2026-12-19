@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../services/authContext';
 import AuthShell, { Field } from '../components/AuthShell';
+import { useDemo } from '../services/demo';
 
 export default function Login() {
   const [username, setUsername] = useState('');
@@ -9,6 +10,7 @@ export default function Login() {
   const [error, setError] = useState('');
   const { login, loading } = useAuth();
   const navigate = useNavigate();
+  const demo = useDemo();
 
   const submit = async (e) => {
     e.preventDefault();
@@ -27,13 +29,23 @@ export default function Login() {
         <button type="submit" disabled={loading} className="btn-primary h-10 w-full">
           {loading ? 'Signing in…' : 'Sign in'}
         </button>
-        <button type="button" className="btn-secondary h-10 w-full" onClick={() => { setUsername('admin'); setPassword('admin123'); }}>
-          Use demo account
-        </button>
+        {demo?.enabled && (
+          <button type="button" className="btn-secondary h-10 w-full"
+                  onClick={() => { setUsername(demo.username); setPassword(demo.password); }}>
+            Use demo account
+          </button>
+        )}
       </form>
-      <p className="text-sm text-muted">
-        New here? <Link to="/register" className="font-medium text-accent hover:underline">Create an account</Link>
-      </p>
+      {demo?.enabled ? (
+        <div className="rounded-lg bg-subtle px-3 py-2.5 text-sm text-muted">
+          <span className="font-medium text-fg">Public demo.</span> Sign in with the demo account, then launch an
+          attack from the dashboard. Data resets every {demo.reset_hours} hours.
+        </div>
+      ) : (
+        <p className="text-sm text-muted">
+          New here? <Link to="/register" className="font-medium text-accent hover:underline">Create an account</Link>
+        </p>
+      )}
     </AuthShell>
   );
 }

@@ -5,6 +5,8 @@ import API from '../services/api';
 import { useLiveAlerts } from '../services/live';
 import { useAuth } from '../services/authContext';
 import { useIntel } from '../components/IntelModal';
+import AttackPanel from '../components/AttackPanel';
+import { useDemo } from '../services/demo';
 import { PageHeader, Severity, SigmaTag, Empty, Spinner, SEVERITIES, SEVERITY_COLOR, fmtTime } from '../components/ui';
 
 function Stat({ label, value, hint, icon: Icon, to }) {
@@ -88,6 +90,7 @@ export default function Dashboard() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const { inspect, modal } = useIntel();
+  const demo = useDemo();
 
   const fetchData = useCallback(async () => {
     try {
@@ -132,6 +135,8 @@ export default function Dashboard() {
           </>
         }
       />
+
+      {demo?.enabled && <AttackPanel scenarios={demo.scenarios} />}
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <Stat label="Active incidents" value={stats.incidents_active || 0} icon={Layers} to="/incidents"
