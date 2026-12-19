@@ -2,59 +2,79 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ── Theme tokens (RGB channels) ─────────────────────────────────────────────
+   Severity uses the fixed status palette (critical / serious / warning) plus
+   informational blue for low. Red, orange and amber are too close to carry
+   meaning by hue alone, so severity is always shown with its name. */
+:root {
+  color-scheme: light;
+  --bg: 246 246 248;
+  --surface: 255 255 255;
+  --subtle: 241 241 244;
+  --line: 228 228 233;
+  --fg: 25 25 28;
+  --muted: 102 102 110;
+  --faint: 150 150 160;
+  --accent: 79 70 229;
+  --accent-fg: 255 255 255;
+  --crit: 220 60 61;
+  --high: 241 138 89;
+  --med: 251 179 21;
+  --low: 37 125 224;
+  --ok: 10 150 35;
+  --sigma: 124 58 237;
+  --series: 37 125 224;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: 12 12 14;
+  --surface: 25 25 28;
+  --subtle: 35 35 40;
+  --line: 46 46 52;
+  --fg: 239 239 241;
+  --muted: 156 156 165;
+  --faint: 108 108 118;
+  --accent: 129 120 255;
+  --accent-fg: 255 255 255;
+  --crit: 220 60 61;
+  --high: 241 138 89;
+  --med: 251 179 21;
+  --low: 51 140 237;
+  --ok: 83 197 86;
+  --sigma: 167 139 250;
+  --series: 51 140 237;
+}
+
 @layer base {
-  body {
-    @apply bg-slate-950 text-slate-100 font-sans antialiased overflow-x-hidden;
-  }
+  body { @apply bg-bg text-fg font-sans antialiased; }
+  ::selection { background: rgb(var(--accent) / 0.25); }
+  :focus-visible { outline: 2px solid rgb(var(--accent)); outline-offset: 2px; border-radius: 6px; }
 }
 
-/* Custom Scrollbars */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-::-webkit-scrollbar-track {
-  background: #090d16;
-}
-::-webkit-scrollbar-thumb {
-  background: #334155;
-  border-radius: 4px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #475569;
+@layer components {
+  .card { @apply bg-surface border border-line rounded-2xl shadow-card; }
+  .card-pad { @apply p-5; }
+  .section-title { @apply text-sm font-semibold text-fg; }
+
+  .btn { @apply inline-flex items-center justify-center gap-2 h-9 px-3.5 rounded-lg text-sm font-medium
+                 transition-colors disabled:opacity-50 disabled:pointer-events-none whitespace-nowrap; }
+  .btn-primary { @apply btn bg-accent text-accent-fg hover:bg-accent/90; }
+  .btn-secondary { @apply btn bg-surface text-fg border border-line hover:bg-subtle; }
+  .btn-ghost { @apply btn text-muted hover:text-fg hover:bg-subtle; }
+  .btn-sm { @apply h-8 px-2.5 text-xs; }
+  .btn-icon { @apply btn-ghost w-9 px-0; }
+
+  .input { @apply h-9 w-full rounded-lg border border-line bg-surface px-3 text-sm text-fg placeholder:text-faint
+                  focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent/20; }
+  .textarea { @apply input h-auto py-2; }
+
+  .chip { @apply inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium leading-4; }
+
+  .table-head { @apply text-left text-xs font-medium text-muted border-b border-line; }
+  .table-row { @apply border-b border-line last:border-0 hover:bg-subtle/60 transition-colors; }
 }
 
-/* Glassmorphism & Cyber Card Effects */
-.soc-card {
-  background: rgba(15, 23, 42, 0.75);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(51, 65, 85, 0.6);
-  border-radius: 0.75rem;
-}
-
-.soc-card-glow {
-  background: rgba(15, 23, 42, 0.85);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(59, 130, 246, 0.3);
-  box-shadow: 0 0 15px rgba(59, 130, 246, 0.1);
-  border-radius: 0.75rem;
-}
-
-/* Glowing Pulsing Indicators */
-.pulse-red {
-  animation: pulseRed 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-}
-
-@keyframes pulseRed {
-  0%, 100% { opacity: 1; transform: scale(1); box-shadow: 0 0 8px rgba(239, 68, 68, 0.8); }
-  50% { opacity: 0.5; transform: scale(0.95); box-shadow: 0 0 2px rgba(239, 68, 68, 0.2); }
-}
-
-.pulse-green {
-  animation: pulseGreen 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-}
-
-@keyframes pulseGreen {
-  0%, 100% { opacity: 1; transform: scale(1); box-shadow: 0 0 8px rgba(34, 197, 94, 0.8); }
-  50% { opacity: 0.5; transform: scale(0.95); box-shadow: 0 0 2px rgba(34, 197, 94, 0.2); }
-}
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: rgb(var(--line)); border-radius: 8px; }
+::-webkit-scrollbar-track { background: transparent; }

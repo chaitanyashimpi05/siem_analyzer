@@ -1,319 +1,230 @@
-import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useEffect, useState, useCallback } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { Search, Download, Bell, ArrowRight } from 'lucide-react';
 import API from '../services/api';
-import SeverityBadge from '../components/SeverityBadge';
-import RuleSourceBadge from '../components/RuleSourceBadge';
-import MitreBadge from '../components/MitreBadge';
-import ThreatIntelModal from '../components/ThreatIntelModal';
-import { Search, Download, Filter, CheckCircle, ShieldOff, Eye, RefreshCw, ChevronLeft, ChevronRight } from 'lucide-react';
+import { useLiveAlerts } from '../services/live';
+import { useIntel } from '../components/IntelModal';
+import {
+  PageHeader, Severity, Status, SigmaTag, Mitre, Empty, Spinner, Modal, Pagination, fmtTime, saveBlob,
+} from '../components/ui';
+
+const PER_PAGE = 20;
+
+function AlertDetail({ alert, onClose, onChanged, inspect }) {
+  const [notes, setNotes] = useState('');
+  const [saving, setSaving] = useState(false);
+  useEffect(() => setNotes(alert?.analyst_notes || ''), [alert]);
+
+  const patch = async (body) => {
+    setSaving(true);
+    try {
+      await API.patch(`/alerts/${alert.id}`, body);
+      await onChanged();
+      if (body.status) onClose();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (!alert) return null;
+  const open = alert.status === 'OPEN';
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      width="max-w-2xl"
+      title={<span className="flex items-center gap-2">{alert.attack_type} <SigmaTag ruleId={alert.rule_id} /></span>}
+      footer={
+        open ? (
+          <>
+            <button className="btn-secondary" disabled={saving} onClick={() => patch({ status: 'FALSE_POSITIVE' })}>False positive</button>
+            <button className="btn-primary" disabled={saving} onClick={() => patch({ status: 'RESOLVED' })}>Resolve</button>
+          </>
+        ) : (
+          <button className="btn-secondary" disabled={saving} onClick={() => patch({ status: 'OPEN' })}>Reopen</button>
+        )
+      }
+    >
+      <div className="space-y-5">
+        <div className="flex flex-wrap items-center gap-2">
+          <Severity value={alert.severity} />
+          <Status value={alert.status} />
+          <Mitre id={alert.mitre_technique_id} name={alert.mitre_technique_name} />
+          <span className="text-xs text-faint">{alert.mitre_tactic}</span>
+        </div>
+
+        <dl className="grid grid-cols-[8rem_1fr] gap-x-4 gap-y-2 text-sm">
+          <dt className="text-muted">Time</dt><dd>{fmtTime(alert.timestamp)}</dd>
+          <dt className="text-muted">Source IP</dt>
+          <dd>
+            <button className="font-mono text-accent hover:underline" onClick={() => inspect(alert.source_ip)}>{alert.source_ip}</button>
+          </dd>
+          {alert.username && (<><dt className="text-muted">Account</dt><dd className="font-mono">{alert.username}</dd></>)}
+          <dt className="text-muted">Log source</dt><dd>{alert.log_source}</dd>
+          {alert.incident_id && (
+            <>
+              <dt className="text-muted">Incident</dt>
+              <dd>
+                <Link to={`/incidents?id=${alert.incident_id}`} className="inline-flex items-center gap-1 font-medium text-accent hover:underline">
+                  #{alert.incident_id} <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </dd>
+            </>
+          )}
+        </dl>
+
+        <section className="space-y-1">
+          <h3 className="text-sm font-medium">What happened</h3>
+          <p className="text-sm text-muted">{alert.description}</p>
+        </section>
+        {alert.recommendation && (
+          <section className="space-y-1">
+            <h3 className="text-sm font-medium">Recommended action</h3>
+            <p className="text-sm text-muted">{alert.recommendation}</p>
+          </section>
+        )}
+        {alert.raw_log && (
+          <section className="space-y-1">
+            <h3 className="text-sm font-medium">Raw log line</h3>
+            <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-lg bg-subtle p-3 font-mono text-xs text-muted">{alert.raw_log}</pre>
+          </section>
+        )}
+        <section className="space-y-2">
+          <h3 className="text-sm font-medium">Analyst notes</h3>
+          <textarea className="textarea" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)}
+                    placeholder="Findings, containment steps, ticket links…" />
+          <button className="btn-secondary btn-sm" disabled={saving || notes === (alert.analyst_notes || '')}
+                  onClick={() => patch({ analyst_notes: notes })}>
+            Save notes
+          </button>
+        </section>
+      </div>
+    </Modal>
+  );
+}
 
 export default function Alerts() {
-  const [alerts, setAlerts] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [total, setTotal] = useState(0);
+  const [params, setParams] = useSearchParams();
+  const severity = params.get('severity') || '';
+  const status = params.get('status') || '';
+  const search = params.get('search') || '';
+  const page = Number(params.get('page') || 1);
 
-  // Filters
-  const [search, setSearch] = useState('');
-  const [severity, setSeverity] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
-  const [selectedIp, setSelectedIp] = useState(null);
-  const [intelData, setIntelData] = useState(null);
-  const [notesModalAlert, setNotesModalAlert] = useState(null);
-  const [analystNotes, setAnalystNotes] = useState('');
+  const [query, setQuery] = useState(search);
+  const [data, setData] = useState(null);
+  const [selected, setSelected] = useState(null);
+  const { inspect, modal } = useIntel();
 
-  const fetchAlerts = async () => {
-    setLoading(true);
+  const setFilter = (key, value) => {
+    const next = new URLSearchParams(params);
+    value ? next.set(key, value) : next.delete(key);
+    if (key !== 'page') next.delete('page');
+    setParams(next, { replace: true });
+  };
+
+  const fetchAlerts = useCallback(async () => {
     try {
       const res = await API.get('/alerts', {
-        params: {
-          page,
-          per_page: 20,
-          search: search || undefined,
-          severity: severity || undefined,
-          status: statusFilter || undefined,
-        }
+        params: { page, per_page: PER_PAGE, search: search || undefined, severity: severity || undefined, status: status || undefined },
       });
-      setAlerts(res.data.alerts);
-      setTotalPages(res.data.total_pages);
-      setTotal(res.data.total);
-    } catch (err) {
-      console.error("Fetch alerts error:", err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchAlerts();
-  }, [page, severity, statusFilter]);
-
-  const handleSearchSubmit = (e) => {
-    e.preventDefault();
-    setPage(1);
-    fetchAlerts();
-  };
-
-  // Fetch with the auth header (a plain link can't send it), then save the file
-  const handleExportCsv = async () => {
-    try {
-      const res = await API.get('/alerts/export/csv', { responseType: 'blob' });
-      const url = URL.createObjectURL(res.data);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'siem_alerts.csv';
-      a.click();
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      console.error('CSV export failed:', err);
-    }
-  };
-
-  const handleUpdateStatus = async (alertId, newStatus) => {
-    try {
-      await API.patch(`/alerts/${alertId}`, { status: newStatus });
-      fetchAlerts();
+      setData(res.data);
+      return res.data;
     } catch (err) {
       console.error(err);
     }
+  }, [page, search, severity, status]);
+
+  useEffect(() => { fetchAlerts(); }, [fetchAlerts]);
+  useEffect(() => setQuery(search), [search]);
+  useLiveAlerts(() => { if (page === 1) fetchAlerts(); });
+
+  const refreshSelected = async () => {
+    const fresh = await fetchAlerts();
+    if (selected && fresh) setSelected(fresh.alerts.find((a) => a.id === selected.id) || selected);
   };
 
-  const handleSaveNotes = async () => {
-    if (!notesModalAlert) return;
-    try {
-      await API.patch(`/alerts/${notesModalAlert.id}`, { analyst_notes: analystNotes });
-      setNotesModalAlert(null);
-      fetchAlerts();
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  const handleInspectIp = async (ip) => {
-    setSelectedIp(ip);
-    setIntelData(null);
-    try {
-      const res = await API.get(`/intel/${encodeURIComponent(ip)}`);
-      setIntelData(res.data);
-    } catch (err) {
-      setIntelData({ error: err.response?.data?.detail || 'Threat intel lookup failed.' });
-    }
+  const exportCsv = async () => {
+    const res = await API.get('/alerts/export/csv', { responseType: 'blob' });
+    saveBlob(res.data, 'siem_alerts.csv');
   };
 
   return (
-    <div className="p-6 space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800">
-        <div>
-          <h2 className="text-2xl font-extrabold text-slate-100 tracking-tight">Security Alert Management Center</h2>
-          <p className="text-xs text-slate-400 font-mono mt-1">Review, triage, and take action on detected security incidents ({total} total)</p>
-        </div>
-
-        <button
-          onClick={handleExportCsv}
-          className="flex items-center gap-2 px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-lg text-xs font-semibold font-mono transition-colors"
-        >
-          <Download className="w-4 h-4 text-blue-400" /> Export Alerts to CSV
-        </button>
-      </div>
-
-      {/* Filter Bar */}
-      <div className="soc-card p-4 space-y-3">
-        <form onSubmit={handleSearchSubmit} className="flex flex-col md:flex-row gap-3">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 absolute left-3 top-3 text-slate-500" />
-            <input
-              type="text"
-              placeholder="Search by IP, attack type, description, or MITRE ID..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-9 pr-4 py-2 bg-slate-900 border border-slate-800 rounded-lg text-sm text-slate-200 focus:outline-none focus:border-blue-500 font-mono"
-            />
-          </div>
-
-          <div className="flex gap-2">
-            <select
-              value={severity}
-              onChange={(e) => { setSeverity(e.target.value); setPage(1); }}
-              className="px-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-xs font-mono text-slate-200 focus:outline-none"
-            >
-              <option value="">All Severities</option>
-              <option value="CRITICAL">Critical</option>
-              <option value="HIGH">High</option>
-              <option value="MEDIUM">Medium</option>
-              <option value="LOW">Low</option>
-            </select>
-
-            <select
-              value={statusFilter}
-              onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
-              className="px-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-xs font-mono text-slate-200 focus:outline-none"
-            >
-              <option value="">All Statuses</option>
-              <option value="OPEN">Open</option>
-              <option value="RESOLVED">Resolved</option>
-              <option value="FALSE_POSITIVE">False Positive</option>
-            </select>
-
-            <button
-              type="submit"
-              className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-semibold font-mono"
-            >
-              Search
-            </button>
-          </div>
-        </form>
-      </div>
-
-      {/* Alerts Table */}
-      <div className="soc-card overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm text-slate-300">
-            <thead className="bg-slate-900/90 text-xs font-mono uppercase text-slate-400 border-b border-slate-800">
-              <tr>
-                <th className="p-4">Timestamp</th>
-                <th className="p-4">Severity</th>
-                <th className="p-4">Attack Type</th>
-                <th className="p-4">Source IP</th>
-                <th className="p-4">MITRE Technique</th>
-                <th className="p-4">Status</th>
-                <th className="p-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800">
-              {alerts.map((alert) => (
-                <tr key={alert.id} className="hover:bg-slate-800/40 transition-colors">
-                  <td className="p-4 font-mono text-xs text-slate-400 whitespace-nowrap">{alert.timestamp}</td>
-                  <td className="p-4"><SeverityBadge severity={alert.severity} /></td>
-                  <td className="p-4 font-bold text-slate-200">
-                    {alert.attack_type} <RuleSourceBadge ruleId={alert.rule_id} />
-                    {alert.incident_id && (
-                      <Link to={`/incidents?id=${alert.incident_id}`}
-                        className="block mt-1 text-[10px] font-mono font-normal text-blue-400 hover:text-blue-300">
-                        Incident #{alert.incident_id} →
-                      </Link>
-                    )}
-                  </td>
-                  <td className="p-4 font-mono">
-                    <button
-                      onClick={() => handleInspectIp(alert.source_ip)}
-                      className="text-blue-400 hover:underline"
-                    >
-                      {alert.source_ip}
-                    </button>
-                  </td>
-                  <td className="p-4">
-                    <MitreBadge techniqueId={alert.mitre_technique_id} techniqueName={alert.mitre_technique_name} />
-                  </td>
-                  <td className="p-4">
-                    <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase ${
-                      alert.status === 'OPEN' ? 'bg-red-500/10 text-red-400 border border-red-500/30' :
-                      alert.status === 'RESOLVED' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30' :
-                      'bg-slate-800 text-slate-400'
-                    }`}>
-                      {alert.status}
-                    </span>
-                  </td>
-                  <td className="p-4 text-right space-x-1 whitespace-nowrap">
-                    {alert.status === 'OPEN' && (
-                      <>
-                        <button
-                          onClick={() => handleUpdateStatus(alert.id, 'RESOLVED')}
-                          className="px-2 py-1 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 rounded text-xs border border-emerald-500/30 font-mono"
-                          title="Mark Resolved"
-                        >
-                          Resolve
-                        </button>
-                        <button
-                          onClick={() => handleUpdateStatus(alert.id, 'FALSE_POSITIVE')}
-                          className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-400 rounded text-xs border border-slate-700 font-mono"
-                          title="Mark False Positive"
-                        >
-                          FP
-                        </button>
-                      </>
-                    )}
-                    <button
-                      onClick={() => { setNotesModalAlert(alert); setAnalystNotes(alert.analyst_notes || ''); }}
-                      className="px-2 py-1 bg-blue-600/10 hover:bg-blue-600/20 text-blue-400 rounded text-xs border border-blue-500/30 font-mono"
-                      title="Analyst Notes"
-                    >
-                      Notes
-                    </button>
-                  </td>
-                </tr>
-              ))}
-              {alerts.length === 0 && !loading && (
-                <tr>
-                  <td colSpan="7" className="p-8 text-center text-slate-500 font-mono">
-                    No security alerts matched the selected filters.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Pagination */}
-        <div className="p-4 bg-slate-900/60 border-t border-slate-800 flex items-center justify-between text-xs font-mono text-slate-400">
-          <span>Page {page} of {totalPages} ({total} alerts)</span>
-          <div className="flex gap-2">
-            <button
-              disabled={page <= 1}
-              onClick={() => setPage(page - 1)}
-              className="p-1.5 bg-slate-800 rounded hover:bg-slate-700 disabled:opacity-50"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <button
-              disabled={page >= totalPages}
-              onClick={() => setPage(page + 1)}
-              className="p-1.5 bg-slate-800 rounded hover:bg-slate-700 disabled:opacity-50"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Analyst Notes Modal */}
-      {notesModalAlert && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
-          <div className="soc-card-glow max-w-lg w-full p-6 space-y-4">
-            <h3 className="text-lg font-bold text-slate-100 font-mono">Analyst Notes & Triaging</h3>
-            <p className="text-xs text-slate-400 font-mono">Alert: {notesModalAlert.attack_type} (ID: {notesModalAlert.id})</p>
-            <textarea
-              rows="4"
-              value={analystNotes}
-              onChange={(e) => setAnalystNotes(e.target.value)}
-              placeholder="Add investigation findings, mitigation steps, or notes..."
-              className="w-full p-3 bg-slate-900 border border-slate-800 rounded-lg text-xs font-mono text-slate-200 focus:outline-none focus:border-blue-500"
-            />
-            <div className="flex justify-end gap-2">
-              <button
-                onClick={() => setNotesModalAlert(null)}
-                className="px-4 py-2 bg-slate-800 text-slate-300 rounded text-xs font-mono"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleSaveNotes}
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded text-xs font-mono font-semibold"
-              >
-                Save Notes
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Threat Intel Modal */}
-      <ThreatIntelModal
-        ip={selectedIp}
-        intelData={intelData}
-        onClose={() => setSelectedIp(null)}
+    <>
+      <PageHeader
+        title="Alerts"
+        subtitle="Every detection the rules have raised. Click one to see the details and triage it."
+        actions={<button className="btn-secondary" onClick={exportCsv}><Download className="h-4 w-4" /> Export CSV</button>}
       />
-    </div>
+
+      <div className="flex flex-col gap-2 md:flex-row">
+        <form className="relative flex-1" onSubmit={(e) => { e.preventDefault(); setFilter('search', query.trim()); }}>
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" />
+          <input className="input pl-9" value={query} onChange={(e) => setQuery(e.target.value)}
+                 placeholder="Search IP, attack type, description or MITRE ID, then press Enter" />
+        </form>
+        <select className="input md:w-44" value={severity} onChange={(e) => setFilter('severity', e.target.value)} aria-label="Severity">
+          <option value="">All severities</option>
+          <option value="CRITICAL">Critical</option>
+          <option value="HIGH">High</option>
+          <option value="MEDIUM">Medium</option>
+          <option value="LOW">Low</option>
+        </select>
+        <select className="input md:w-44" value={status} onChange={(e) => setFilter('status', e.target.value)} aria-label="Status">
+          <option value="">All statuses</option>
+          <option value="OPEN">Open</option>
+          <option value="RESOLVED">Resolved</option>
+          <option value="FALSE_POSITIVE">False positive</option>
+        </select>
+      </div>
+
+      <div className="card overflow-hidden">
+        {!data ? (
+          <Spinner />
+        ) : data.alerts.length === 0 ? (
+          <Empty icon={Bell} title="No alerts match">Try clearing a filter or loading the demo logs from the dashboard.</Empty>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="table-head">
+                  <th className="px-4 py-3 font-medium">Severity</th>
+                  <th className="px-4 py-3 font-medium">Alert</th>
+                  <th className="px-4 py-3 font-medium">Source</th>
+                  <th className="hidden px-4 py-3 font-medium lg:table-cell">Technique</th>
+                  <th className="px-4 py-3 font-medium">Status</th>
+                  <th className="hidden px-4 py-3 font-medium md:table-cell">Time</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.alerts.map((a) => (
+                  <tr key={a.id} className="table-row cursor-pointer" onClick={() => setSelected(a)}>
+                    <td className="px-4 py-3"><Severity value={a.severity} /></td>
+                    <td className="max-w-xs px-4 py-3">
+                      <div className="flex items-center gap-2">
+                        <span className="truncate font-medium">{a.attack_type}</span>
+                        <SigmaTag ruleId={a.rule_id} />
+                      </div>
+                      {a.incident_id && <div className="text-xs text-faint">Incident #{a.incident_id}</div>}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-xs">{a.source_ip}</td>
+                    <td className="hidden px-4 py-3 lg:table-cell" onClick={(e) => e.stopPropagation()}>
+                      <Mitre id={a.mitre_technique_id} />
+                    </td>
+                    <td className="px-4 py-3"><Status value={a.status} /></td>
+                    <td className="hidden whitespace-nowrap px-4 py-3 text-xs text-muted md:table-cell">{fmtTime(a.timestamp)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {data && data.total > 0 && (
+          <Pagination page={page} totalPages={data.total_pages} total={data.total} noun="alerts" onPage={(p) => setFilter('page', String(p))} />
+        )}
+      </div>
+
+      <AlertDetail alert={selected} onClose={() => setSelected(null)} onChanged={refreshSelected} inspect={inspect} />
+      {modal}
+    </>
   );
 }

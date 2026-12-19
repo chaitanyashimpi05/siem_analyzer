@@ -1,202 +1,134 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { Link } from 'react-router-dom';
+import { UploadCloud, FileText, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react';
 import API from '../services/api';
-import { UploadCloud, FileText, Search, CheckCircle2, AlertCircle, RefreshCw, ChevronLeft, ChevronRight } from 'lucide-react';
+import { PageHeader, Empty, Spinner, Pagination, fmtTime } from '../components/ui';
 
-export default function Logs() {
+const PER_PAGE = 25;
+
+function Uploader({ onDone }) {
   const [file, setFile] = useState(null);
-  const [uploading, setUploading] = useState(false);
-  const [uploadResult, setUploadResult] = useState(null);
-  const [logs, setLogs] = useState([]);
-  const [loadingLogs, setLoadingLogs] = useState(true);
-  const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [total, setTotal] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
+  const input = useRef(null);
 
-  const fetchLogs = async () => {
-    setLoadingLogs(true);
-    try {
-      const res = await API.get('/logs', { params: { page, per_page: 25 } });
-      setLogs(res.data.logs);
-      setTotalPages(Math.ceil(res.data.total / 25) || 1);
-      setTotal(res.data.total);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoadingLogs(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchLogs();
-  }, [page]);
-
-  const handleFileChange = (e) => {
-    if (e.target.files && e.target.files[0]) {
-      setFile(e.target.files[0]);
-    }
-  };
-
-  const handleUpload = async (e) => {
-    e.preventDefault();
+  const upload = async () => {
     if (!file) return;
-
-    setUploading(true);
-    setUploadResult(null);
-
-    const formData = new FormData();
-    formData.append('file', file);
-
+    setBusy(true);
+    setResult(null);
+    const form = new FormData();
+    form.append('file', file);
     try {
-      const res = await API.post('/logs/upload', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
-      });
-      setUploadResult(res.data);
+      const res = await API.post('/logs/upload', form, { headers: { 'Content-Type': 'multipart/form-data' } });
+      setResult(res.data);
       setFile(null);
-      fetchLogs();
+      onDone();
     } catch (err) {
-      setUploadResult({
-        error: err.response?.data?.detail || 'Failed to upload log file.'
-      });
+      setResult({ error: err.response?.data?.detail || 'Upload failed.' });
     } finally {
-      setUploading(false);
+      setBusy(false);
     }
   };
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="pb-4 border-b border-slate-800">
-        <h2 className="text-2xl font-extrabold text-slate-100 tracking-tight">Log Upload & Ingestion Studio</h2>
-        <p className="text-xs text-slate-400 font-mono mt-1">Upload raw log files for instant parsing, threat detection, and storage</p>
+    <div className="card card-pad space-y-4">
+      <div
+        onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => { e.preventDefault(); setDragging(false); if (e.dataTransfer.files[0]) setFile(e.dataTransfer.files[0]); }}
+        onClick={() => input.current?.click()}
+        className={`flex cursor-pointer flex-col items-center gap-3 rounded-xl border-2 border-dashed px-6 py-10 text-center transition-colors ${
+          dragging ? 'border-accent bg-accent/5' : 'border-line hover:border-faint'
+        }`}
+      >
+        <div className="rounded-full bg-accent/10 p-3 text-accent"><UploadCloud className="h-6 w-6" /></div>
+        <div>
+          <p className="text-sm font-medium">{file ? file.name : 'Drop a log file here, or click to choose one'}</p>
+          <p className="mt-1 text-xs text-muted">auth.log, syslog, Apache access.log, Windows event text or JSON lines</p>
+        </div>
+        <input ref={input} type="file" className="hidden" onChange={(e) => e.target.files[0] && setFile(e.target.files[0])} />
       </div>
 
-      {/* Upload Box */}
-      <div className="soc-card p-6">
-        <form onSubmit={handleUpload} className="flex flex-col items-center justify-center border-2 border-dashed border-slate-700 hover:border-blue-500 rounded-xl p-8 transition-colors bg-slate-900/40 space-y-4">
-          <div className="p-4 bg-blue-600/10 border border-blue-500/30 rounded-full text-blue-400">
-            <UploadCloud className="w-8 h-8" />
-          </div>
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm text-muted">Each file is parsed, checked by every detection rule, and stored.</p>
+        <button className="btn-primary" disabled={!file || busy} onClick={upload}>{busy ? 'Analyzing…' : 'Upload and analyze'}</button>
+      </div>
 
-          <div className="text-center space-y-1">
-            <p className="text-sm font-semibold text-slate-200">
-              {file ? file.name : 'Select or drag log file to upload'}
-            </p>
-            <p className="text-xs text-slate-500 font-mono">Supports: auth.log, syslog, access.log, windows evtx text, json</p>
-          </div>
+      {result && (result.error ? (
+        <div className="flex items-center gap-2 rounded-lg bg-crit/10 px-3 py-2 text-sm text-crit">
+          <AlertCircle className="h-4 w-4" /> {result.error}
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg bg-ok/10 px-4 py-3 text-sm">
+          <span className="flex items-center gap-2 font-medium text-ok"><CheckCircle2 className="h-4 w-4" /> {result.filename}</span>
+          <span><strong className="tabular-nums">{result.parsed}</strong> <span className="text-muted">events</span></span>
+          <span><strong className="tabular-nums">{result.alerts}</strong> <span className="text-muted">alerts</span></span>
+          <span><strong className="tabular-nums">{result.severity_breakdown?.critical ?? 0}</strong> <span className="text-muted">critical</span></span>
+          <span className="text-muted">format: {result.log_type}</span>
+          {result.alerts > 0 && <Link to="/alerts" className="font-medium text-accent hover:underline">View alerts →</Link>}
+        </div>
+      ))}
+    </div>
+  );
+}
 
-          <input
-            type="file"
-            onChange={handleFileChange}
-            className="hidden"
-            id="log-upload-input"
-          />
+export default function Logs() {
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState(null);
 
-          <div className="flex gap-3">
-            <label
-              htmlFor="log-upload-input"
-              className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-semibold font-mono cursor-pointer border border-slate-700"
-            >
-              Browse File
-            </label>
+  const fetchLogs = useCallback(async () => {
+    try {
+      setData((await API.get('/logs', { params: { page, per_page: PER_PAGE } })).data);
+    } catch (err) {
+      console.error(err);
+    }
+  }, [page]);
 
-            <button
-              type="submit"
-              disabled={!file || uploading}
-              className="px-6 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-lg text-xs font-semibold font-mono shadow-lg shadow-blue-600/20"
-            >
-              {uploading ? 'Processing & Detecting...' : 'Upload & Analyze'}
-            </button>
-          </div>
-        </form>
+  useEffect(() => { fetchLogs(); }, [fetchLogs]);
 
-        {/* Upload Summary Result */}
-        {uploadResult && (
-          <div className="mt-4 p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-2">
-            {uploadResult.error ? (
-              <div className="text-red-400 text-xs font-mono flex items-center gap-2">
-                <AlertCircle className="w-4 h-4" /> {uploadResult.error}
-              </div>
-            ) : (
-              <div className="space-y-2 text-xs font-mono">
-                <div className="flex items-center gap-2 text-emerald-400 font-bold">
-                  <CheckCircle2 className="w-4 h-4" /> File '{uploadResult.filename}' Parsed Successfully!
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-800 text-slate-300">
-                  <div>Parsed Events: <strong className="text-blue-400">{uploadResult.parsed}</strong></div>
-                  <div>Alerts Generated: <strong className="text-red-400">{uploadResult.alerts}</strong></div>
-                  <div>Critical: <strong className="text-red-400">{uploadResult.severity_breakdown?.critical}</strong></div>
-                  <div>Log Type: <strong className="text-slate-200">{uploadResult.log_type}</strong></div>
-                </div>
-              </div>
-            )}
+  return (
+    <>
+      <PageHeader title="Logs" subtitle="Upload log files for analysis and browse every stored event." />
+      <Uploader onDone={fetchLogs} />
+
+      <div className="card overflow-hidden">
+        <div className="flex items-center justify-between px-5 py-4">
+          <h2 className="section-title">Stored events</h2>
+          <button className="btn-icon" onClick={fetchLogs} title="Refresh"><RefreshCw className="h-4 w-4" /></button>
+        </div>
+        {!data ? (
+          <Spinner />
+        ) : data.logs.length === 0 ? (
+          <Empty icon={FileText} title="No events stored yet">Upload a file above, or load the demo logs from the dashboard.</Empty>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="table-head border-t">
+                  <th className="px-4 py-3 font-medium">Source</th>
+                  <th className="px-4 py-3 font-medium">Event</th>
+                  <th className="hidden px-4 py-3 font-medium md:table-cell">Time</th>
+                  <th className="px-4 py-3 font-medium">Log line</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.logs.map((log) => (
+                  <tr key={log.id} className="table-row">
+                    <td className="whitespace-nowrap px-4 py-2.5 font-medium">{log.filename}</td>
+                    <td className="px-4 py-2.5"><span className="chip bg-subtle text-muted">{log.event_type}</span></td>
+                    <td className="hidden whitespace-nowrap px-4 py-2.5 text-xs text-muted md:table-cell">{fmtTime(log.timestamp)}</td>
+                    <td className="max-w-md truncate px-4 py-2.5 font-mono text-xs text-muted" title={log.raw_log}>{log.raw_log}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
+        {data && data.total > 0 && (
+          <Pagination page={page} totalPages={Math.ceil(data.total / PER_PAGE)} total={data.total.toLocaleString()} noun="events" onPage={setPage} />
+        )}
       </div>
-
-      {/* Log Explorer Table */}
-      <div className="soc-card overflow-hidden">
-        <div className="p-4 bg-slate-900/80 border-b border-slate-800 flex justify-between items-center">
-          <h3 className="text-sm font-bold text-slate-200 font-mono uppercase flex items-center gap-2">
-            <FileText className="w-4 h-4 text-blue-400" /> Processed Log Repository ({total} entries)
-          </h3>
-          <button onClick={fetchLogs} className="p-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded">
-            <RefreshCw className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs font-mono">
-            <thead className="bg-slate-900 text-slate-400 uppercase border-b border-slate-800">
-              <tr>
-                <th className="p-3">ID</th>
-                <th className="p-3">Source File</th>
-                <th className="p-3">Event Type</th>
-                <th className="p-3">Timestamp</th>
-                <th className="p-3">Raw Log Snippet</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800 text-slate-300">
-              {logs.map((log) => (
-                <tr key={log.id} className="hover:bg-slate-800/40">
-                  <td className="p-3 text-slate-500">#{log.id}</td>
-                  <td className="p-3 font-semibold text-blue-400">{log.filename}</td>
-                  <td className="p-3">
-                    <span className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-[10px]">
-                      {log.event_type}
-                    </span>
-                  </td>
-                  <td className="p-3 text-slate-400 whitespace-nowrap">{log.timestamp}</td>
-                  <td className="p-3 truncate max-w-md text-slate-300">{log.raw_log}</td>
-                </tr>
-              ))}
-              {logs.length === 0 && !loadingLogs && (
-                <tr>
-                  <td colSpan="5" className="p-8 text-center text-slate-500">No log entries found in repository.</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        <div className="p-4 bg-slate-900/60 border-t border-slate-800 flex justify-between items-center text-xs font-mono text-slate-400">
-          <span>Page {page} of {totalPages}</span>
-          <div className="flex gap-2">
-            <button
-              disabled={page <= 1}
-              onClick={() => setPage(page - 1)}
-              className="p-1 bg-slate-800 rounded disabled:opacity-50"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <button
-              disabled={page >= totalPages}
-              onClick={() => setPage(page + 1)}
-              className="p-1 bg-slate-800 rounded disabled:opacity-50"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+    </>
   );
 }

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../services/authContext';
-import { Shield, Lock, User, Mail, ShieldCheck, ArrowRight } from 'lucide-react';
+import AuthShell, { Field } from '../components/AuthShell';
 
 export default function Register() {
   const [username, setUsername] = useState('');
@@ -11,99 +11,28 @@ export default function Register() {
   const { register, loading } = useAuth();
   const navigate = useNavigate();
 
-  const handleSubmit = async (e) => {
+  const submit = async (e) => {
     e.preventDefault();
     setError('');
     const res = await register(username, email, password);
-    if (res.success) {
-      navigate('/');
-    } else {
-      setError(res.message);
-    }
+    if (res.success) navigate('/');
+    else setError(typeof res.message === 'string' ? res.message : 'Registration failed.');
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
-      <div className="max-w-md w-full soc-card-glow p-8 space-y-6">
-        <div className="text-center space-y-2">
-          <div className="inline-flex p-3 bg-blue-600/20 border border-blue-500/30 rounded-2xl text-blue-400 mb-2">
-            <ShieldCheck className="w-8 h-8" />
-          </div>
-          <h2 className="text-2xl font-bold text-slate-100 tracking-tight">Create SIEM Account</h2>
-          <p className="text-xs text-slate-400 font-mono">Register new SOC Security Analyst or Admin credentials</p>
-        </div>
-
-        {error && (
-          <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-xs font-semibold text-center">
-            {error}
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-1">
-            <label className="text-xs font-semibold text-slate-300 font-mono">USERNAME</label>
-            <div className="relative">
-              <User className="w-4 h-4 absolute left-3 top-3 text-slate-500" />
-              <input
-                type="text"
-                required
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                className="w-full pl-9 pr-4 py-2.5 bg-slate-900 border border-slate-800 rounded-lg text-sm text-slate-200 focus:outline-none focus:border-blue-500 font-mono"
-                placeholder="Choose username..."
-              />
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            <label className="text-xs font-semibold text-slate-300 font-mono">EMAIL ADDRESS</label>
-            <div className="relative">
-              <Mail className="w-4 h-4 absolute left-3 top-3 text-slate-500" />
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full pl-9 pr-4 py-2.5 bg-slate-900 border border-slate-800 rounded-lg text-sm text-slate-200 focus:outline-none focus:border-blue-500 font-mono"
-                placeholder="analyst@domain.com"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            <label className="text-xs font-semibold text-slate-300 font-mono">PASSWORD</label>
-            <div className="relative">
-              <Lock className="w-4 h-4 absolute left-3 top-3 text-slate-500" />
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full pl-9 pr-4 py-2.5 bg-slate-900 border border-slate-800 rounded-lg text-sm text-slate-200 focus:outline-none focus:border-blue-500 font-mono"
-                placeholder="Min 8 characters..."
-              />
-            </div>
-          </div>
-
-          <p className="text-[11px] text-slate-500 font-mono">New accounts are created with the Analyst role. An Admin can promote them.</p>
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-lg font-semibold text-sm transition-all flex items-center justify-center gap-2 shadow-lg shadow-blue-600/20"
-          >
-            <span>{loading ? 'Creating...' : 'Register & Access Console'}</span>
-            <ArrowRight className="w-4 h-4" />
-          </button>
-        </form>
-
-        <div className="pt-4 border-t border-slate-800 text-center text-xs text-slate-400">
-          Already registered?{' '}
-          <Link to="/login" className="text-blue-400 font-semibold hover:underline">
-            Sign In Here
-          </Link>
-        </div>
-      </div>
-    </div>
+    <AuthShell title="Create your account" subtitle="New accounts start with the Analyst role. Passwords need at least 8 characters.">
+      <form onSubmit={submit} className="space-y-4">
+        {error && <div className="rounded-lg bg-crit/10 px-3 py-2 text-sm text-crit">{error}</div>}
+        <Field label="Username" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required autoFocus minLength={3} maxLength={50} />
+        <Field label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required />
+        <Field label="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" required minLength={8} />
+        <button type="submit" disabled={loading} className="btn-primary h-10 w-full">
+          {loading ? 'Creating account…' : 'Create account'}
+        </button>
+      </form>
+      <p className="text-sm text-muted">
+        Already have an account? <Link to="/login" className="font-medium text-accent hover:underline">Sign in</Link>
+      </p>
+    </AuthShell>
   );
 }
