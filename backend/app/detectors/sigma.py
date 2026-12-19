@@ -123,6 +123,16 @@ def _wildcard_regex(value: str) -> str:
     return "".join(out)
 
 
+def _strip_outer_wildcards(value: str) -> str:
+    value = value.lstrip("*")
+    while value.endswith("*"):
+        backslashes = len(value[:-1]) - len(value[:-1].rstrip("\\"))
+        if backslashes % 2:       # \* is a literal asterisk
+            break
+        value = value[:-1]
+    return value
+
+
 def _event_value(event: dict, key: str):
     if key == "path":
         url = event.get("url")
@@ -194,7 +204,10 @@ def _compile_keywords(values: list) -> Callable[[dict], bool]:
     """Keyword search: any value occurs in the raw line (case-insensitive)."""
     if not values:
         raise SigmaError("empty keyword list")
-    rx = re.compile("|".join(f"(?:{_wildcard_regex(str(v))})" for v in values), re.IGNORECASE | re.DOTALL)
+    # A search already matches anywhere, so outer * add nothing, and a leading
+    # .* makes an unanchored search quadratic in the line length.
+    bodies = [_wildcard_regex(_strip_outer_wildcards(str(v))) for v in values]
+    rx = re.compile("|".join(f"(?:{b})" for b in bodies), re.IGNORECASE | re.DOTALL)
     return lambda ev: rx.search(ev.get("raw") or "") is not None
 
 

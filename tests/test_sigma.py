@@ -243,3 +243,20 @@ def test_sigma_can_be_disabled(monkeypatch):
     assert any(a["rule_id"].startswith("sigma:") for a in run_detection(events))
     monkeypatch.setenv("SIGMA_ENABLED", "false")
     assert not any(a["rule_id"].startswith("sigma:") for a in run_detection(events))
+
+
+def test_keyword_outer_wildcards_are_dropped_but_escaped_ones_kept():
+    r = rule("k:\n  - '*chmod +x*'\n  - 'rm \\*'\ncondition: k", logsource="product: linux")
+    assert matches(r, auth("sudo: x : COMMAND=chmod +x k"))
+    assert matches(r, auth("sudo: x : COMMAND=rm * -rf"))
+    assert not matches(r, auth("sudo: x : COMMAND=rm -rf"))
+
+
+def test_keyword_search_stays_linear_on_long_lines():
+    import time
+    rs = load_rules()
+    long_line = auth("sshd[1]: " + "a" * 20000)
+    start = time.perf_counter()
+    for r in rs.rules:
+        r.applies_to(long_line) and r.matches(long_line)
+    assert time.perf_counter() - start < 0.5
